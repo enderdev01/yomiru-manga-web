@@ -47,7 +47,8 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const req = context.request;
   const url = new URL(req.url);
   const cookieHeader = req.headers.get('cookie') ?? '';
-  const isLoggedIn = /(?:^|;\s*)sb-[^=]+-auth-token=/.test(cookieHeader);
+  // @supabase/ssr splits big sessions into `sb-…-auth-token.0`, `.1`…; a miss here would cache private HTML.
+  const isLoggedIn = /(?:^|;\s*)sb-[^=]+-auth-token(?:\.\d+)?=/.test(cookieHeader);
   const isCacheable =
     req.method === 'GET' &&
     CACHEABLE_PATHS.some((re) => re.test(url.pathname)) &&
