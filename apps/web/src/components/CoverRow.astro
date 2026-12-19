@@ -56,7 +56,7 @@ const {
 
     <div class="relative -mx-4 md:mx-0">
       <div class="no-scrollbar snap-row overflow-x-auto px-4 pb-4 md:overflow-visible md:px-0 md:pb-0">
-        <div class="flex gap-4 md:grid md:grid-cols-[repeat(auto-fit,minmax(180px,1fr))] md:gap-6">
+        <div class="flex gap-4 md:grid md:grid-cols-[repeat(auto-fill,minmax(180px,1fr))] md:gap-6">
           {items.map((s, i) => {
             const statusLabel = formatStatus(s.status);
             const statusKey = s.status?.toLowerCase() ?? '';

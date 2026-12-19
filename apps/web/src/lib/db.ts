@@ -295,6 +295,19 @@ export async function getSeriesBySlug(slug: string): Promise<Series | undefined>
   });
 }
 
+/** Series in the order of `ids`; ids with no row (or hidden adult rows) are dropped. */
+export async function getSeriesByIds(ids: string[], opts: ListOpts = {}): Promise<Series[]> {
+  if (ids.length === 0) return [];
+  return timed('getSeriesByIds', async () => {
+    const rows = await getPgDb()
+      .select()
+      .from(series)
+      .where(and(inArray(series.id, ids), opts.showAdult ? undefined : eq(series.isAdult, false)));
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    return ids.flatMap((id) => byId.get(id) ?? []);
+  });
+}
+
 export async function getChaptersBySeries(seriesId: string, onlyCompleted = false): Promise<Chapter[]> {
   return timed('getChaptersBySeries', async () => {
     const db = getPgDb();

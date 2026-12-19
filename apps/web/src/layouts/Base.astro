@@ -60,6 +60,8 @@ try {
         scroll-snap-type: x proximity;
         -webkit-overflow-scrolling: touch;
         overscroll-behavior-x: contain;
+        /* Matches the rows' px-4 gutter; without it snapping pulls the first card flush to the screen edge. */
+        scroll-padding-inline: 1rem;
       }
       .snap-row .snap-item { scroll-snap-align: start; }
 

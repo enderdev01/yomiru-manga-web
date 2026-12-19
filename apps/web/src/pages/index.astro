@@ -10,18 +10,37 @@ import {
   getRecentlyUpdatedSeries,
   getGenresSummary,
   getSeriesBackdropMap,
+  getSeriesByIds,
 } from '../lib/db';
 import { readShowAdult } from '../lib/nsfw';
 import { isAdmin } from '../lib/admin';
+import { getUser } from '../lib/supabase';
 
 const showAdult = readShowAdult(Astro.cookies);
 const admin = isAdmin(Astro.cookies);
 
-const [{ series: latestAdded }, recentlyUpdated, topSeries, genres] = await Promise.all([
+// Signed-in pages skip the edge cache (middleware.ts), so the saved row never reaches other visitors.
+async function getSavedSeries() {
+  try {
+    const { supabase: sb, user } = await getUser(Astro.request, Astro.cookies);
+    if (!user) return [];
+    const { data } = await sb.from('user_favorites')
+      .select('series_id')
+      .eq('user_id', user.id)
+      .order('created_at', { ascending: false })
+      .limit(14);
+    return getSeriesByIds((data ?? []).map((f) => f.series_id), { showAdult });
+  } catch {
+    return []; // Supabase down or not configured: the rest of the home still renders.
+  }
+}
+
+const [{ series: latestAdded }, recentlyUpdated, topSeries, genres, saved] = await Promise.all([
   getCatalogSeries(1, 5, { showAdult, sort: 'added' }),
   getRecentlyUpdatedSeries(14, { showAdult }),
   getTopSeries(14, { showAdult }),
   getGenresSummary({ showAdult }),
+  getSavedSeries(),
 ]);
 
 const heroBackgrounds = await getSeriesBackdropMap(latestAdded.map((s) => s.id));
@@ -39,43 +58,6 @@ const heroSlides: HeroSlide[] = latestAdded.map((s) => ({
 ---
 
 <Base title="Lee manga en español" description="Lee manga, manhwa y webtoons en español en Yomiru. Capítulos nuevos cada día.">
-  <section id="continue-reading" hidden aria-labelledby="continue-title" class="max-w-[1600px] mx-auto px-4 md:px-8 pt-6 pb-2">
-    <h2 id="continue-title" class="mb-4 text-2xl font-black italic tracking-tighter uppercase text-white">Continuar leyendo</h2>
-    <ul class="no-scrollbar snap-row -mx-4 flex gap-3 overflow-x-auto px-4 pb-2 md:mx-0 md:px-0" data-list></ul>
-  </section>
-  <template id="continue-item">
-    <li class="snap-item w-[132px] flex-shrink-0 sm:w-[152px]">
-      <a class="group block rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
-        <img src="/placeholder-cover.svg" alt="" width="152" height="228" loading="lazy" decoding="async" class="aspect-[2/3] w-full rounded-xl border border-zinc-800 bg-zinc-900 object-cover" />
-        <span data-title class="mt-2 block text-sm font-semibold leading-snug text-white line-clamp-2 group-hover:text-accent"></span>
-        <span data-ch class="mt-0.5 block text-xs font-bold tabular-nums text-accent"></span>
-      </a>
-    </li>
-  </template>
-  <script is:inline>
-    (function () {
-      let list = [];
-      try { list = JSON.parse(localStorage.getItem('yomiru:progress:v1') || '[]'); } catch {}
-      list = Array.isArray(list) ? list.filter((e) => e && e.slug && typeof e.ch === 'number').slice(0, 12) : [];
-      if (!list.length) return;
-      const section = document.getElementById('continue-reading');
-      const ul = section.querySelector('[data-list]');
-      const tpl = document.getElementById('continue-item');
-      for (const e of list) {
-        const li = tpl.content.firstElementChild.cloneNode(true);
-        const a = li.querySelector('a');
-        a.href = '/manga/' + encodeURIComponent(e.slug) + '/' + e.ch;
-        const img = li.querySelector('img');
-        img.src = e.cover || '/placeholder-cover.svg';
-        img.onerror = () => { img.onerror = null; img.src = '/placeholder-cover.svg'; };
-        li.querySelector('[data-title]').textContent = e.title || e.slug;
-        li.querySelector('[data-ch]').textContent = 'Cap. ' + e.ch;
-        ul.append(li);
-      }
-      section.hidden = false;
-    })();
-  </script>
-
   {heroSlides.length > 0 && (
     <Hero slides={heroSlides} client:load />
   )}
@@ -86,6 +68,67 @@ const heroSlides: HeroSlide[] = latestAdded.map((s) => ({
         <GenreChips genres={genres} />
       </div>
     )}
+
+    <section id="continue-reading" hidden aria-labelledby="continue-title" class="animate-fade-in motion-reduce:animate-none">
+      <h2 id="continue-title" class="mb-8 text-3xl font-black italic leading-none tracking-tighter text-white uppercase">Continuar leyendo</h2>
+      <ul class="no-scrollbar snap-row -mx-4 flex gap-4 overflow-x-auto px-4 md:mx-0 md:grid md:grid-cols-2 md:gap-6 md:overflow-visible md:px-0 xl:grid-cols-4" data-list></ul>
+    </section>
+    <template id="continue-item">
+      <li class="snap-item w-[300px] flex-shrink-0 sm:w-[340px] md:w-auto">
+        <a class="group relative flex h-36 overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900 transition-colors hover:border-accent/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+          <img data-bg src="/placeholder-cover.svg" alt="" aria-hidden="true" loading="lazy" decoding="async" class="absolute inset-0 h-full w-full scale-110 object-cover opacity-50 blur-md" />
+          <span class="absolute inset-0 bg-gradient-to-r from-zinc-950 via-zinc-950/80 to-zinc-950/30" aria-hidden="true"></span>
+          <img data-cover src="/placeholder-cover.svg" alt="" width="80" height="120" loading="lazy" decoding="async" class="relative m-3 h-[120px] w-20 flex-shrink-0 rounded bg-zinc-800 object-cover shadow-lg shadow-black/60 outline outline-1 -outline-offset-1 outline-white/10" />
+          <span class="relative flex min-w-0 flex-1 flex-col justify-center gap-1 py-3 pr-4">
+            <span data-title class="line-clamp-2 text-base font-black italic leading-tight tracking-tight text-white"></span>
+            <span data-ch class="text-sm font-bold tabular-nums text-accent-300"></span>
+            <span class="mt-2 inline-flex items-center gap-1.5 self-start rounded-lg bg-accent px-3 py-1.5 text-xs font-black uppercase tracking-widest text-zinc-950 transition-colors group-hover:bg-white">
+              <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
+              Continuar
+            </span>
+          </span>
+        </a>
+      </li>
+    </template>
+    <script is:inline>
+      (function () {
+        let list = [];
+        try { list = JSON.parse(localStorage.getItem('yomiru:progress:v1') || '[]'); } catch {}
+        list = Array.isArray(list) ? list.filter((e) => e && e.slug && typeof e.ch === 'number').slice(0, 8) : [];
+        if (!list.length) return;
+        const section = document.getElementById('continue-reading');
+        const ul = section.querySelector('[data-list]');
+        const tpl = document.getElementById('continue-item');
+        list.forEach((e, i) => {
+          const li = tpl.content.firstElementChild.cloneNode(true);
+          // Phones scroll through all of them; wider screens show one tidy row of four.
+          if (i >= 4) li.classList.add('md:hidden');
+          li.querySelector('a').href = '/manga/' + encodeURIComponent(e.slug) + '/' + e.ch;
+          const cover = li.querySelector('[data-cover]');
+          const bg = li.querySelector('[data-bg]');
+          if (e.cover) {
+            cover.src = e.cover;
+            bg.src = e.cover;
+            cover.onerror = () => { cover.onerror = null; cover.src = '/placeholder-cover.svg'; };
+            bg.onerror = () => bg.remove();
+          } else {
+            bg.remove();
+          }
+          li.querySelector('[data-title]').textContent = e.title || e.slug;
+          li.querySelector('[data-ch]').textContent = 'Capítulo ' + e.ch;
+          ul.append(li);
+        });
+        section.hidden = false;
+      })();
+    </script>
+
+    <CoverRow
+      title="Guardados"
+      subtitle="Los mangas que guardaste para leer"
+      items={saved}
+      admin={admin}
+      moreHref="/biblioteca"
+    />
 
     <CoverRow
       title="Últimas actualizaciones"
