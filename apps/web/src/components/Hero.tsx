@@ -95,6 +95,12 @@ export default function Hero({ slides, intervalMs = 7000 }: Props) {
           alt=""
           aria-hidden="true"
           decoding="async"
+          onError={(e) => {
+            // Banner gone: fall back to the cover; cover gone too: drop the backdrop.
+            const img = e.currentTarget;
+            if (current.backgroundUrl && img.src !== new URL(current.coverUrl, location.href).href) img.src = current.coverUrl;
+            else img.style.visibility = 'hidden';
+          }}
           className="absolute inset-0 w-full h-full object-cover object-center md:blur-[1px] scale-105 opacity-60 transition-opacity duration-700"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-zinc-950/50 to-zinc-950/5" />
@@ -173,6 +179,10 @@ export default function Hero({ slides, intervalMs = 7000 }: Props) {
               <img
                 src={current.coverUrl}
                 alt={current.title}
+                onError={(e) => {
+                  const img = e.currentTarget;
+                  if (!img.src.endsWith('/placeholder-cover.svg')) img.src = '/placeholder-cover.svg';
+                }}
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
@@ -188,17 +198,23 @@ export default function Hero({ slides, intervalMs = 7000 }: Props) {
 
       {slides.length > 1 && (
         <div className="absolute bottom-6 right-8 z-20 flex items-center gap-4">
-          <div className="flex gap-2 mr-4">
+          <div className="flex mr-4">
             {slides.map((_, i) => (
+              // 24px hit area around the 4px bar (WCAG 2.5.8 target size).
               <button
                 key={i}
                 type="button"
                 onClick={() => goTo(i)}
-                className={`h-1 transition-all duration-500 rounded-full ${
-                  i === idx ? 'w-8 bg-accent' : 'w-2 bg-zinc-800 hover:bg-zinc-600'
-                }`}
+                className="group/dot flex h-6 min-w-6 items-center justify-center px-1"
                 aria-label={`Ir a slide ${i + 1}`}
-              />
+                aria-current={i === idx ? 'true' : undefined}
+              >
+                <span
+                  className={`block h-1 rounded-full transition-[width,background-color] duration-500 ${
+                    i === idx ? 'w-8 bg-accent' : 'w-2 bg-zinc-800 group-hover/dot:bg-zinc-600'
+                  }`}
+                />
+              </button>
             ))}
           </div>
           <div className="flex gap-2">

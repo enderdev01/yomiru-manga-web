@@ -215,7 +215,7 @@ function hrefWith(next: Record<string, string | number | undefined>) {
     )}
 
     {totalPages > 1 && (
-      <div class="flex items-center justify-center gap-2 pt-4">
+      <div class="flex flex-wrap items-center justify-center gap-2 pt-4">
         {currentPage > 1 && (
           <a
             href={hrefWith({ page: currentPage - 1 })}
