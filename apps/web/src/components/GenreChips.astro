@@ -22,16 +22,16 @@ const display = ordered.length > 0 ? ordered.slice(0, 12) : genres.slice(0, 12);
 
 {display.length > 0 && (
   <section class="animate-fade-in">
-    <div class="flex flex-wrap items-center justify-center gap-3">
+    <div class="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 md:mx-0 md:flex-wrap md:items-center md:justify-center md:gap-3 md:overflow-visible md:px-0">
       {display.map((g) => (
         <a
           href={`/mangas?genre=${encodeURIComponent(g.genre)}`}
-          class="group inline-flex items-center gap-2 pl-3 pr-4 py-2 bg-zinc-900/80 backdrop-blur-xl border border-zinc-800 rounded-full hover:border-accent/60 hover:bg-zinc-900 transition-all shadow-xl cursor-pointer"
+          class="group inline-flex min-h-10 flex-shrink-0 items-center gap-2 pl-3 pr-4 bg-zinc-900/80 backdrop-blur-xl border border-zinc-800 rounded-full hover:border-accent/60 hover:bg-zinc-900 transition-all shadow-xl cursor-pointer"
         >
           <span class="text-[10px] font-black text-white uppercase tracking-widest group-hover:text-accent transition-colors">
             {formatGenre(g.genre)}
           </span>
-          <span class="text-[10px] font-bold text-zinc-500 tabular-nums">{g.count}</span>
+          <span class="text-[10px] font-bold text-zinc-400 tabular-nums">{g.count}</span>
         </a>
       ))}
     </div>

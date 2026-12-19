@@ -38,7 +38,7 @@ const {
           {title}
         </h2>
         {subtitle && (
-          <p class="text-sm text-zinc-500 max-w-xl">{subtitle}</p>
+          <p class="text-sm text-zinc-400 max-w-xl">{subtitle}</p>
         )}
       </div>
       {moreHref && (
@@ -97,9 +97,9 @@ const {
                       {s.title}
                     </h3>
                     <div class="flex items-center justify-between text-[10px]">
-                      {s.totalChapters != null && (
-                        <span class="text-accent font-black uppercase tracking-widest">
-                          {s.totalChapters} capítulos
+                      {s.totalChapters != null && s.totalChapters > 0 && (
+                        <span class="text-accent font-black uppercase tracking-widest tabular-nums">
+                          {s.totalChapters === 1 ? '1 capítulo' : `${s.totalChapters} capítulos`}
                         </span>
                       )}
                       {s.rating != null && (

@@ -7,7 +7,6 @@ const { series, chapters, pages, seriesGenres } = pgSchema;
 export type Series = typeof series.$inferSelect;
 export type Chapter = typeof chapters.$inferSelect;
 export type Page = typeof pages.$inferSelect;
-export type ChapterWithPreview = Chapter & { previewUrl: string | null };
 
 interface PublicCacheEntry<T> {
   value: T;
@@ -303,50 +302,6 @@ export async function getChaptersBySeries(seriesId: string, onlyCompleted = fals
       ? and(eq(chapters.seriesId, seriesId), eq(chapters.downloadStatus, 'completed'))!
       : eq(chapters.seriesId, seriesId);
     return db.select().from(chapters).where(where).orderBy(chapters.number);
-  });
-}
-
-export async function getChaptersWithPreviewsBySeries(
-  seriesId: string,
-  onlyCompleted = false,
-): Promise<ChapterWithPreview[]> {
-  return timed('getChaptersWithPreviewsBySeries', async () => {
-    const db = getPgDb();
-    const where = onlyCompleted
-      ? and(eq(chapters.seriesId, seriesId), eq(chapters.downloadStatus, 'completed'))!
-      : eq(chapters.seriesId, seriesId);
-
-    const rows = await db
-      .select({
-        id: chapters.id,
-        seriesId: chapters.seriesId,
-        number: chapters.number,
-        title: chapters.title,
-        volume: chapters.volume,
-        language: chapters.language,
-        pageCount: chapters.pageCount,
-        sourceUrl: chapters.sourceUrl,
-        sourceChapterId: chapters.sourceChapterId,
-        publishedAt: chapters.publishedAt,
-        downloadStatus: chapters.downloadStatus,
-        downloadError: chapters.downloadError,
-        downloadedAt: chapters.downloadedAt,
-        createdAt: chapters.createdAt,
-        previewPath: pages.storagePath,
-        previewSourceUrl: pages.sourceUrl,
-      })
-      .from(chapters)
-      .leftJoin(pages, and(
-        eq(pages.chapterId, chapters.id),
-        eq(pages.idx, sql`GREATEST(FLOOR(COALESCE(${chapters.pageCount}, 1) / 2), 0)::int`),
-      ))
-      .where(where)
-      .orderBy(asc(chapters.number));
-
-    return rows.map(({ previewPath: _previewPath, previewSourceUrl, ...chapter }) => ({
-      ...chapter,
-      previewUrl: previewSourceUrl ?? null,
-    }));
   });
 }
 
@@ -764,7 +719,7 @@ export async function searchSeries(query: string, limit = 20, opts: ListOpts = {
 
 export interface SeriesPageBundle {
   series: Series;
-  chapters: ChapterWithPreview[];
+  chapters: Chapter[];
   genres: string[];
   backgroundUrl: string | null;
 }
@@ -783,7 +738,7 @@ export async function getSeriesPageBundle(
       const chapterWhere = onlyCompleted
         ? and(eq(series.slug, slug), eq(chapters.downloadStatus, 'completed'))!
         : eq(series.slug, slug);
-      const [seriesRow, chapterRows, genreRows, previewRowsResult, backdropRow] = await timed(
+      const [seriesRow, chapterRows, genreRows, backdropRow] = await timed(
         `getSeriesPageBundle(${slug})`,
         async () =>
           Promise.all([
@@ -814,30 +769,6 @@ export async function getSeriesPageBundle(
               .from(seriesGenres)
               .innerJoin(series, eq(series.id, seriesGenres.seriesId))
               .where(eq(series.slug, slug)),
-            db.execute<{ chapter_id: string; preview_source_url: string | null }>(sql`
-              WITH target_chapters AS (
-                SELECT
-                  ${chapters.id} AS chapter_id,
-                  GREATEST(FLOOR(COALESCE(${chapters.pageCount}, 1) / 2), 0)::int AS preview_idx
-                FROM ${chapters}
-                INNER JOIN ${series} ON ${series.id} = ${chapters.seriesId}
-                WHERE ${chapterWhere}
-              ),
-              ranked_pages AS (
-                SELECT
-                  target_chapters.chapter_id,
-                  ${pages.sourceUrl} AS preview_source_url,
-                  ROW_NUMBER() OVER (
-                    PARTITION BY target_chapters.chapter_id
-                    ORDER BY ABS(${pages.idx} - target_chapters.preview_idx), ${pages.idx}
-                  ) AS rn
-                FROM target_chapters
-                INNER JOIN ${pages} ON ${pages.chapterId} = target_chapters.chapter_id
-              )
-              SELECT chapter_id, preview_source_url
-              FROM ranked_pages
-              WHERE rn = 1
-            `),
             db
               .select({
                 storagePath: pages.storagePath,
@@ -861,18 +792,6 @@ export async function getSeriesPageBundle(
 
       const s = seriesRow[0];
       if (!s) return null;
-      const previewRows =
-        (previewRowsResult as unknown as { rows?: Array<{ chapter_id: string; preview_source_url: string | null }> }).rows
-        ?? (previewRowsResult as unknown as Array<{ chapter_id: string; preview_source_url: string | null }>);
-      const previewMap = new Map<string, string>();
-      for (const row of Array.isArray(previewRows) ? previewRows : []) {
-        if (row.preview_source_url) previewMap.set(row.chapter_id, row.preview_source_url);
-      }
-
-      const chaptersOut: ChapterWithPreview[] = chapterRows.map((ch) => ({
-        ...ch,
-        previewUrl: previewMap.get(ch.id) ?? null,
-      }));
       const backdrop = backdropRow[0];
       const backgroundUrl = s.bannerSourceUrl
           ? s.bannerSourceUrl
@@ -880,7 +799,7 @@ export async function getSeriesPageBundle(
 
       return {
         series: s,
-        chapters: chaptersOut,
+        chapters: chapterRows,
         genres: genreRows.map((r) => r.genre).filter(Boolean),
         backgroundUrl,
       };

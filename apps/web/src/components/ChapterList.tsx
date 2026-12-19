@@ -1,139 +1,173 @@
-import { useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 
 export interface ChapterItem {
   number: number;
   title: string | null;
   language: string;
-  pageCount: number | null;
-  previewUrl?: string | null;
   publishedAt?: string | null;
   downloadedAt?: string | null;
 }
 
 interface Props {
+  /** Oldest first, as the database returns them. */
   chapters: ChapterItem[];
   slug: string;
-  initialCount?: number;
+  /** Server render time, so the server and the browser print the same relative dates. */
+  now: number;
   step?: number;
 }
 
-export default function ChapterList({ chapters, slug, initialCount = 25, step = 25 }: Props) {
-  const [visible, setVisible] = useState(Math.min(initialCount, chapters.length));
+const PROGRESS_KEY = 'yomiru:progress:v1';
+
+function relativeDate(value: string | null | undefined, now: number) {
+  if (!value) return '';
+  const time = new Date(value).getTime();
+  if (Number.isNaN(time)) return '';
+  const diff = Math.max(0, now - time);
+  const minute = 60_000;
+  const hour = 60 * minute;
+  const day = 24 * hour;
+  if (diff < hour) return `hace ${Math.max(1, Math.floor(diff / minute))} min`;
+  if (diff < day) return `hace ${Math.floor(diff / hour)} h`;
+  if (diff < 7 * day) return `hace ${Math.floor(diff / day)} d`;
+  if (diff < 60 * day) return `hace ${Math.floor(diff / (7 * day))} sem`;
+  return new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(time);
+}
+
+export default function ChapterList({ chapters, slug, now, step = 50 }: Props) {
+  const inputId = useId();
+  const [newestFirst, setNewestFirst] = useState(true);
+  const [query, setQuery] = useState('');
+  const [visible, setVisible] = useState(step);
+  const [lastRead, setLastRead] = useState<number | null>(null);
+
+  useEffect(() => {
+    try {
+      const list = JSON.parse(localStorage.getItem(PROGRESS_KEY) || '[]');
+      const entry = Array.isArray(list) ? list.find((e) => e?.slug === slug) : null;
+      if (entry && typeof entry.ch === 'number') setLastRead(entry.ch);
+    } catch {}
+  }, [slug]);
+
+  const ordered = useMemo(() => (newestFirst ? [...chapters].reverse() : chapters), [chapters, newestFirst]);
+  const q = query.trim().replace(',', '.');
+  const filtered = q ? ordered.filter((ch) => String(ch.number).startsWith(q)) : ordered;
+  const shown = filtered.slice(0, visible);
+  const remaining = filtered.length - shown.length;
 
   if (chapters.length === 0) {
     return (
-      <div className="text-center py-12 text-zinc-500 bg-ink-800/50 rounded-2xl border border-dashed border-white/10">
-        <p>No hay capítulos disponibles todavía.</p>
+      <div className="rounded-2xl border border-dashed border-white/10 py-12 text-center text-zinc-400">
+        <p>Esta serie todavía no tiene capítulos para leer.</p>
       </div>
     );
   }
 
-  const shown = chapters.slice(0, visible);
-  const remaining = chapters.length - visible;
-
-  function relativeDate(value?: string | null) {
-    if (!value) return '';
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return '';
-    const diff = Date.now() - date.getTime();
-    const minute = 60 * 1000;
-    const hour = 60 * minute;
-    const day = 24 * hour;
-    const week = 7 * day;
-    if (diff < hour) return `hace ${Math.max(1, Math.floor(diff / minute))} min`;
-    if (diff < day) return `hace ${Math.floor(diff / hour)} h`;
-    if (diff < week) return `hace ${Math.floor(diff / day)} d`;
-    return `hace ${Math.floor(diff / week)} sem`;
-  }
+  const go = (n: number) => {
+    window.location.href = `/manga/${slug}/${n}`;
+  };
 
   return (
     <div>
-      <div className="space-y-4">
-        {shown.map((ch) => (
-          <a
-            key={`${ch.number}-${ch.language}`}
-            href={`/manga/${slug}/${ch.number}`}
-            className="grid grid-cols-[92px_1fr] sm:grid-cols-[124px_1fr_auto] gap-4 sm:gap-5 items-center rounded-2xl border border-zinc-800 bg-zinc-950/70 px-4 sm:px-5 py-4 transition-colors hover:bg-zinc-900/80 hover:border-accent/40 group relative"
-          >
-            <div className="relative aspect-[16/9] overflow-hidden rounded-xl border border-white/10 bg-zinc-900">
-              {ch.previewUrl ? (
-                <img
-                  src={ch.previewUrl}
-                  alt=""
-                  loading="lazy"
-                  className="h-full w-full object-cover grayscale contrast-125 opacity-75 transition-transform duration-500 group-hover:scale-105 group-hover:grayscale-0"
-                  onError={(e) => { (e.target as HTMLImageElement).src = '/placeholder-cover.svg'; }}
-                />
-              ) : (
-                <div className="flex h-full w-full items-center justify-center text-2xl text-accent">読</div>
-              )}
-              <div className="absolute inset-0 bg-gradient-to-r from-transparent to-black/30" />
-            </div>
-
-            <div className="min-w-0">
-              <div className="flex items-center gap-3">
-                <span className="text-accent" aria-hidden="true">
-                  <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.25 12s3.75-6 9.75-6 9.75 6 9.75 6-3.75 6-9.75 6-9.75-6-9.75-6z" />
-                    <circle cx="12" cy="12" r="3" strokeWidth={2} />
-                  </svg>
-                </span>
-                <span className="text-lg sm:text-2xl font-black text-white group-hover:text-accent transition-colors tabular-nums">
-                  Capítulo {ch.number}
-                </span>
-              </div>
-              <p className="mt-1 text-sm sm:text-lg font-black italic uppercase text-zinc-500 line-clamp-1">
-                "{ch.title || `Capítulo ${ch.number}`}"
-              </p>
-              {ch.language && ch.language !== 'es' && (
-                <span className="mt-2 inline-flex text-[10px] uppercase font-bold tracking-wider bg-white/5 text-zinc-400 px-1.5 py-0.5 rounded flex-shrink-0">
-                  {ch.language}
-                </span>
-              )}
-            </div>
-
-            <div className="col-span-2 sm:col-span-1 flex items-center justify-end gap-4 flex-shrink-0 ml-1 sm:ml-3">
-              {ch.pageCount != null && (
-                <span className="hidden lg:inline text-xs text-zinc-600 font-bold uppercase tracking-widest tabular-nums">{ch.pageCount} págs</span>
-              )}
-              <span className="hidden md:inline text-xs text-zinc-600 font-black uppercase tracking-widest">
-                {relativeDate(ch.publishedAt || ch.downloadedAt)}
-              </span>
-              <span className="text-xs sm:text-sm font-black uppercase tracking-widest text-accent">Leer</span>
-            </div>
-          </a>
-        ))}
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <label htmlFor={inputId} className="sr-only">Ir al capítulo</label>
+        <input
+          id={inputId}
+          type="text"
+          inputMode="decimal"
+          autoComplete="off"
+          enterKeyHint="go"
+          placeholder="Ir al capítulo…"
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setVisible(step);
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return;
+            const exact = filtered.find((ch) => String(ch.number) === q) ?? (filtered.length === 1 ? filtered[0] : null);
+            if (exact) go(exact.number);
+          }}
+          className="h-11 min-w-0 flex-1 rounded-xl border border-zinc-800 bg-zinc-900 px-4 text-sm text-white placeholder:text-zinc-400 focus:border-accent/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 sm:max-w-xs [@media(pointer:coarse)]:text-base"
+        />
+        <div role="group" aria-label="Orden" className="inline-flex rounded-xl border border-zinc-800 bg-zinc-900 p-1">
+          {[
+            { label: 'Recientes', value: true },
+            { label: 'Primeros', value: false },
+          ].map((opt) => (
+            <button
+              key={opt.label}
+              type="button"
+              aria-pressed={newestFirst === opt.value}
+              onClick={() => {
+                setNewestFirst(opt.value);
+                setVisible(step);
+              }}
+              className={`min-h-9 rounded-lg px-3 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${
+                newestFirst === opt.value ? 'bg-white text-zinc-950' : 'text-zinc-400 hover:text-white'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
       </div>
 
-      {remaining > 0 && (
-        <div className="flex items-center justify-center mt-6 gap-3">
-          <button
-            type="button"
-            onClick={() => setVisible((v) => Math.min(v + step, chapters.length))}
-            className="px-6 py-2.5 rounded-full bg-accent text-zinc-950 text-sm font-bold hover:bg-accent-400 transition-colors shadow-glow-accent"
-          >
-            Mostrar más ({Math.min(step, remaining)})
-          </button>
-          {remaining > step && (
-            <button
-              type="button"
-              onClick={() => setVisible(chapters.length)}
-              className="px-5 py-2.5 rounded-full border border-white/10 bg-ink-800/70 text-zinc-300 text-sm font-medium hover:border-accent/60 hover:text-white transition-colors"
-            >
-              Ver todos ({chapters.length})
-            </button>
-          )}
-        </div>
+      {filtered.length === 0 ? (
+        <p className="rounded-xl border border-zinc-800 px-4 py-6 text-center text-sm text-zinc-400">
+          No hay un capítulo que empiece por “{q}”.
+        </p>
+      ) : (
+        <ul className="divide-y divide-zinc-900 overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950/70">
+          {shown.map((ch) => {
+            const label = `Capítulo ${ch.number}`;
+            const title = ch.title && ch.title.trim().toLowerCase() !== label.toLowerCase() ? ch.title.trim() : null;
+            const isLastRead = lastRead === ch.number;
+            return (
+              <li key={`${ch.number}-${ch.language}`}>
+                <a
+                  href={`/manga/${slug}/${ch.number}`}
+                  className="group flex min-h-14 items-center gap-3 px-4 py-2.5 transition-colors hover:bg-white/[0.04] focus-visible:bg-white/[0.06] focus-visible:outline-none"
+                >
+                  <span className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-baseline sm:gap-3">
+                    <span className="flex-shrink-0 font-bold tabular-nums text-white group-hover:text-accent">{label}</span>
+                    {title && <span className="truncate text-sm text-zinc-400">{title}</span>}
+                  </span>
+                  {isLastRead && (
+                    <span className="flex-shrink-0 rounded-full bg-accent/15 px-2 py-0.5 text-xs font-semibold text-accent-300">
+                      Último leído
+                    </span>
+                  )}
+                  {ch.language && ch.language !== 'es' && (
+                    <span className="flex-shrink-0 rounded bg-white/5 px-1.5 py-0.5 text-xs font-semibold uppercase text-zinc-400">
+                      {ch.language}
+                    </span>
+                  )}
+                  <span className="flex-shrink-0 text-xs tabular-nums text-zinc-400">
+                    {relativeDate(ch.publishedAt || ch.downloadedAt, now)}
+                  </span>
+                </a>
+              </li>
+            );
+          })}
+        </ul>
       )}
 
-      {visible > initialCount && (
-        <div className="flex items-center justify-center mt-2">
+      {remaining > 0 && (
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
           <button
             type="button"
-            onClick={() => setVisible(initialCount)}
-            className="text-xs text-zinc-500 hover:text-accent underline underline-offset-4"
+            onClick={() => setVisible((v) => v + step)}
+            className="min-h-11 rounded-full border border-zinc-700 px-6 text-sm font-semibold text-white transition-colors hover:border-accent/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
           >
-            Colapsar
+            Mostrar {Math.min(step, remaining)} más
+          </button>
+          <button
+            type="button"
+            onClick={() => setVisible(filtered.length)}
+            className="min-h-11 rounded-full px-4 text-sm text-zinc-400 transition-colors hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+          >
+            Ver los {filtered.length}
           </button>
         </div>
       )}

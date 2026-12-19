@@ -38,7 +38,44 @@ const heroSlides: HeroSlide[] = latestAdded.map((s) => ({
 }));
 ---
 
-<Base title="Biblioteca">
+<Base title="Lee manga en español" description="Lee manga, manhwa y webtoons en español en Yomiru. Capítulos nuevos cada día.">
+  <section id="continue-reading" hidden aria-labelledby="continue-title" class="max-w-[1600px] mx-auto px-4 md:px-8 pt-6 pb-2">
+    <h2 id="continue-title" class="mb-4 text-2xl font-black italic tracking-tighter uppercase text-white">Continuar leyendo</h2>
+    <ul class="no-scrollbar snap-row -mx-4 flex gap-3 overflow-x-auto px-4 pb-2 md:mx-0 md:px-0" data-list></ul>
+  </section>
+  <template id="continue-item">
+    <li class="snap-item w-[132px] flex-shrink-0 sm:w-[152px]">
+      <a class="group block rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+        <img src="/placeholder-cover.svg" alt="" width="152" height="228" loading="lazy" decoding="async" class="aspect-[2/3] w-full rounded-xl border border-zinc-800 bg-zinc-900 object-cover" />
+        <span data-title class="mt-2 block text-sm font-semibold leading-snug text-white line-clamp-2 group-hover:text-accent"></span>
+        <span data-ch class="mt-0.5 block text-xs font-bold tabular-nums text-accent"></span>
+      </a>
+    </li>
+  </template>
+  <script is:inline>
+    (function () {
+      let list = [];
+      try { list = JSON.parse(localStorage.getItem('yomiru:progress:v1') || '[]'); } catch {}
+      list = Array.isArray(list) ? list.filter((e) => e && e.slug && typeof e.ch === 'number').slice(0, 12) : [];
+      if (!list.length) return;
+      const section = document.getElementById('continue-reading');
+      const ul = section.querySelector('[data-list]');
+      const tpl = document.getElementById('continue-item');
+      for (const e of list) {
+        const li = tpl.content.firstElementChild.cloneNode(true);
+        const a = li.querySelector('a');
+        a.href = '/manga/' + encodeURIComponent(e.slug) + '/' + e.ch;
+        const img = li.querySelector('img');
+        img.src = e.cover || '/placeholder-cover.svg';
+        img.onerror = () => { img.onerror = null; img.src = '/placeholder-cover.svg'; };
+        li.querySelector('[data-title]').textContent = e.title || e.slug;
+        li.querySelector('[data-ch]').textContent = 'Cap. ' + e.ch;
+        ul.append(li);
+      }
+      section.hidden = false;
+    })();
+  </script>
+
   {heroSlides.length > 0 && (
     <Hero slides={heroSlides} client:load />
   )}
@@ -66,5 +103,18 @@ const heroSlides: HeroSlide[] = latestAdded.map((s) => ({
       admin={admin}
       moreHref="/mangas?sort=popular"
     />
+
+    <section class="flex flex-col gap-5 rounded-3xl border border-zinc-800 bg-zinc-900/40 p-6 md:flex-row md:items-center md:justify-between md:p-10" aria-labelledby="request-title">
+      <div>
+        <h2 id="request-title" class="text-2xl md:text-3xl font-black italic tracking-tighter uppercase text-white">¿Falta un manga?</h2>
+        <p class="mt-2 max-w-xl text-base text-zinc-300">Pídelo, avísanos de un capítulo roto o súmate con tus scans.</p>
+      </div>
+      <a
+        href="/contacto"
+        class="inline-flex min-h-12 flex-shrink-0 items-center justify-center rounded-xl bg-accent px-7 text-sm font-black uppercase tracking-widest text-zinc-950 transition-colors hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+      >
+        Escríbenos
+      </a>
+    </section>
   </div>
 </Base>
