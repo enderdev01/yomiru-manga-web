@@ -1,5 +1,4 @@
 import { Worker, type Job } from 'bullmq';
-import pLimit from 'p-limit';
 import { ulid } from 'ulid';
 import { config } from '../config.js';
 import { getRedis } from '../redis.js';
@@ -12,12 +11,8 @@ import {
   findSeriesById,
   setChapterStatus,
   replacePages,
+  type NewPage,
 } from '../repo.js';
-import {
-  downloadAndUpload,
-  pageKey,
-} from '../storage.js';
-import type { NewPage } from '@yomiru/db';
 
 async function getChapterImages(chapter: {
   sourceChapterId: string | null;
@@ -70,54 +65,20 @@ export function startChapterWorker(): Worker<ChapterJob> {
         throw new Error(`no images for ${ch.sourceUrl}`);
       }
 
-      const limit = pLimit(config.concurrency.page);
-      const referer = new URL(ch.sourceUrl).origin;
-      let done = 0;
+      const successful: NewPage[] = images.map((sourceUrl, idx) => ({
+        id: ulid(),
+        chapterId,
+        idx,
+        storagePath: null,
+        sourceUrl,
+      }));
 
-      const results = await Promise.allSettled(
-        images.map((imgUrl, idx) =>
-          limit(async () => {
-            const key = pageKey(ser.kind, ser.slug, ch.number, idx, imgUrl);
-            const asset = await downloadAndUpload(imgUrl, key, {
-              Referer: referer,
-            });
-            done += 1;
-            if (token && done % 4 === 0) {
-              try {
-                await job.extendLock(token, 300_000);
-              } catch {
-                // lock lost — let stalled handler take over
-              }
-            }
-            return { idx, imgUrl, asset };
-          }),
-        ),
-      );
-
-      const successful: NewPage[] = [];
-      let failed = 0;
-      for (const r of results) {
-        if (r.status === 'fulfilled') {
-          successful.push({
-            id: ulid(),
-            chapterId,
-            idx: r.value.idx,
-            storagePath: r.value.asset.key,
-            sourceUrl: r.value.imgUrl,
-            bytes: r.value.asset.bytes,
-            mime: r.value.asset.mime,
-          });
-        } else {
-          failed += 1;
-          console.warn(`[chapter] page failed: ${r.reason}`);
+      if (token) {
+        try {
+          await job.extendLock(token, 300_000);
+        } catch {
+          // Lock loss is handled by BullMQ's stalled-job recovery.
         }
-      }
-
-      if (successful.length === 0) {
-        await setChapterStatus(chapterId, 'failed', {
-          error: 'all pages failed',
-        });
-        throw new Error('all pages failed');
       }
 
       await replacePages(chapterId, successful);
@@ -128,7 +89,7 @@ export function startChapterWorker(): Worker<ChapterJob> {
       return {
         chapterId,
         pages: successful.length,
-        failed,
+        failed: 0,
       };
     },
     {

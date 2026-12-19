@@ -9,7 +9,7 @@ import {
   listChaptersBySeries,
   setChapterStatus,
 } from '../repo.js';
-import { downloadAndUpload, makeSlug } from '../storage.js';
+import { makeSlug } from '../storage.js';
 import { ulid } from 'ulid';
 
 export function startDiscoverWorker(): Worker<DiscoverJob> {
@@ -28,20 +28,6 @@ export function startDiscoverWorker(): Worker<DiscoverJob> {
       const slug = makeSlug(result.title, ulid());
       const normalizedTitle = makeSlug(result.title, slug);
 
-      let coverKey: string | null = null;
-      if (result.cover_image_url) {
-        try {
-          const ext =
-            (result.cover_image_url.match(/\.(jpe?g|png|webp|gif|avif)/i)?.[0] ??
-              '.jpg').toLowerCase();
-          const key = `${kind}/${slug}/cover${ext}`;
-          const asset = await downloadAndUpload(result.cover_image_url, key);
-          coverKey = asset.key;
-        } catch (err) {
-          console.warn(`[discover] cover failed: ${(err as Error).message}`);
-        }
-      }
-
       const seriesRow = await upsertSeries({
         id: ulid(),
         kind,
@@ -49,7 +35,7 @@ export function startDiscoverWorker(): Worker<DiscoverJob> {
         title: result.title,
         normalizedTitle,
         description: result.description ?? null,
-        coverPath: coverKey,
+        coverPath: null,
         coverSourceUrl: result.cover_image_url ?? null,
         rating: result.rating ?? null,
         totalChapters: result.chapters.length,

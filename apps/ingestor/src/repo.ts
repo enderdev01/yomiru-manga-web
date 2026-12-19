@@ -197,7 +197,9 @@ export async function resetInvalidDownloadedChapters(): Promise<number> {
 
 export async function replacePages(chapterId: string, rows: NewPage[]): Promise<void> {
   const db = getPgDb();
-  await db.delete(pages).where(eq(pages.chapterId, chapterId));
-  if (rows.length === 0) return;
-  await db.insert(pages).values(rows.map((r) => ({ ...r, id: r.id ?? createId() })));
+  await db.transaction(async (tx) => {
+    await tx.delete(pages).where(eq(pages.chapterId, chapterId));
+    if (rows.length === 0) return;
+    await tx.insert(pages).values(rows.map((r) => ({ ...r, id: r.id ?? createId() })));
+  });
 }
