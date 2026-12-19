@@ -1,6 +1,7 @@
 ---
 import { getUser } from '../lib/supabase';
 import GrowthPromoModal from '../components/GrowthPromoModal.astro';
+import SearchBar from '../components/SearchBar.tsx';
 
 export interface Props {
   title: string;
@@ -203,6 +204,7 @@ try {
             Yomiru<span class="text-accent">.</span>
           </span>
         </a>
+        <SearchBar client:load shortcut className="hidden md:block min-w-0 max-w-md flex-1" />
         <div class="flex items-center gap-3 md:gap-6">
           <div class="hidden lg:flex items-center gap-4">
             {quickGenreLinks.map(([label, genre]) => (
@@ -243,26 +245,7 @@ try {
         </div>
       </nav>
       <div class="md:hidden max-w-7xl mx-auto px-4 pt-3">
-        <form action="/mangas" method="GET">
-          <label class="relative block">
-            <span class="sr-only">Buscar manga</span>
-            <svg
-              class="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-500"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-            >
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z" />
-            </svg>
-            <input
-              type="search"
-              name="q"
-              placeholder="Buscar manga..."
-              class="w-full rounded-full border border-zinc-800 bg-zinc-900 px-11 py-2.5 text-sm font-medium text-white placeholder-zinc-500 outline-none focus:border-accent/60 focus:ring-2 focus:ring-accent/20"
-            />
-          </label>
-        </form>
+        <SearchBar client:load shortcut />
       </div>
     </header>
 

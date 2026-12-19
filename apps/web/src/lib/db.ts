@@ -90,6 +90,32 @@ function availableAndAdultWhere(showAdult: boolean) {
   return showAdult ? base : and(base, eq(series.isAdult, false))!;
 }
 
+/** Same shape as series.normalized_title (ingestor makeSlug): lowercase, no accents, dashes. */
+export function toSearchSlug(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+const escapeLike = (value: string) => value.replace(/[\\%_]/g, (c) => `\\${c}`);
+
+/** Matches the title, the accent-free title and every alternative title. */
+function titleMatchWhere(query: string) {
+  const like = `%${escapeLike(query)}%`;
+  const slug = toSearchSlug(query);
+  // "onepiece" should find "One Piece": also compare with the word breaks removed.
+  const compact = slug.replace(/-/g, '');
+  return sql`(
+    ${series.title} ILIKE ${like}
+    ${slug ? sql`OR ${series.normalizedTitle} LIKE ${`%${slug}%`}` : sql``}
+    ${compact.length >= 4 ? sql`OR replace(${series.normalizedTitle}, '-', '') LIKE ${`%${compact}%`}` : sql``}
+    OR ${series.altTitles}::text ILIKE ${like}
+  )`;
+}
+
 export async function getStats(opts: ListOpts = {}) {
   return timed('getStats', async () => {
     const db = getPgDb();
@@ -147,7 +173,7 @@ function catalogWhere(opts: CatalogOpts = {}) {
   const query = opts.query?.trim();
   const genre = opts.genre?.trim();
 
-  if (query) conds.push(ilike(series.title, `%${query}%`));
+  if (query) conds.push(titleMatchWhere(query));
   if (opts.year) conds.push(eq(series.year, opts.year));
   if (genre) {
     conds.push(sql`EXISTS (
@@ -699,8 +725,11 @@ export async function getWatchedSeriesForAdmin(limit = 50): Promise<AdminWatched
 export async function searchSeries(query: string, limit = 20, opts: ListOpts = {}) {
   return timed('searchSeries', async () => {
     const showAdult = opts.showAdult ?? false;
+    const slug = toSearchSlug(query);
+    const compact = slug.replace(/-/g, '');
+    const compactTitle = sql`replace(${series.normalizedTitle}, '-', '')`;
     const whereExpr = and(
-      ilike(series.title, `%${query}%`),
+      titleMatchWhere(query),
       sql`${series.id} IN ${availableSeriesIdsSubquery()}`,
       showAdult ? undefined : eq(series.isAdult, false),
     );
@@ -708,11 +737,22 @@ export async function searchSeries(query: string, limit = 20, opts: ListOpts = {
       .select({
         slug: series.slug,
         title: series.title,
+        altTitles: series.altTitles,
         coverPath: series.coverPath,
         coverSourceUrl: series.coverSourceUrl,
+        totalChapters: series.totalChapters,
+        year: series.year,
       })
       .from(series)
       .where(whereExpr)
+      // Exact title first, then titles that start with the query, then the longest-running
+      // series (one-shots and doujinshi sharing a famous name sink below the series itself).
+      .orderBy(
+        desc(sql`${compactTitle} = ${compact}`),
+        desc(sql`${compactTitle} LIKE ${`${compact}%`}`),
+        desc(series.totalChapters),
+        desc(series.popularity),
+      )
       .limit(limit);
   });
 }
