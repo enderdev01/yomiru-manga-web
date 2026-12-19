@@ -1,7 +1,6 @@
 ---
 import { getUser } from '../lib/supabase';
 import GrowthPromoModal from '../components/GrowthPromoModal.astro';
-import StickyMobileAd from '../components/StickyMobileAd.astro';
 
 export interface Props {
   title: string;
@@ -9,9 +8,6 @@ export interface Props {
 }
 const { title, description = 'Yomiru — Lector de manga' } = Astro.props;
 const currentPath = Astro.url.pathname + Astro.url.search;
-const hideStickyAd =
-  /^\/manga\/[^/]+\/[^/]+$/.test(Astro.url.pathname) ||
-  ['/login', '/registro', '/recuperar', '/restablecer'].includes(Astro.url.pathname);
 const hideGrowthPromo =
   /^\/manga\/[^/]+\/[^/]+$/.test(Astro.url.pathname) ||
   ['/login', '/registro', '/recuperar', '/restablecer', '/contacto'].includes(Astro.url.pathname);
@@ -343,6 +339,5 @@ try {
     </footer>
 
     {!hideGrowthPromo && <GrowthPromoModal />}
-    {!hideStickyAd && <StickyMobileAd />}
   </body>
 </html>

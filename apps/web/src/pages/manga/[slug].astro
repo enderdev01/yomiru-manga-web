@@ -1,6 +1,5 @@
 ---
 import Base from '../../layouts/Base.astro';
-import AdBanner from '../../components/AdBanner.astro';
 import ChapterList from '../../components/ChapterList.tsx';
 import SeriesComments from '../../components/SeriesComments.tsx';
 import { getSeriesPageBundle, getCoverUrl } from '../../lib/db';
@@ -398,8 +397,6 @@ const statusKey = series.status?.toLowerCase() ?? '';
               }))}
             />
           </div>
-
-          <AdBanner />
 
           <SeriesComments
             client:load
