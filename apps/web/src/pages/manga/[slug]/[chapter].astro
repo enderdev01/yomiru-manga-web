@@ -1,6 +1,5 @@
 ---
-import ChapterNav from '../../../components/ChapterNav.tsx';
-import { getChapterPageBundle } from '../../../lib/db';
+import { getChapterPageBundle, getCoverUrl } from '../../../lib/db';
 import { readShowAdult } from '../../../lib/nsfw';
 
 const { slug, chapter: chapterParam } = Astro.params;
@@ -24,8 +23,20 @@ const currentIdx = completedChapters.findIndex(c => c.number === chapterNum);
 const prevChapter = currentIdx > 0 ? completedChapters[currentIdx - 1] : null;
 const nextChapter = currentIdx < completedChapters.length - 1 ? completedChapters[currentIdx + 1] : null;
 
-const prevUrl = prevChapter ? `/manga/${slug}/${prevChapter.number}` : null;
-const nextUrl = nextChapter ? `/manga/${slug}/${nextChapter.number}` : null;
+const seriesUrl = `/manga/${slug}`;
+const prevUrl = prevChapter ? `${seriesUrl}/${prevChapter.number}` : null;
+const nextUrl = nextChapter ? `${seriesUrl}/${nextChapter.number}` : null;
+
+const chapterLabel = `Capítulo ${chapter.number}`;
+// Sources often repeat "Capítulo N" as the title; only show a title that adds something.
+const chapterTitle =
+  chapter.title && chapter.title.trim().toLowerCase() !== chapterLabel.toLowerCase() ? chapter.title.trim() : null;
+const reportUrl = `/contacto?${new URLSearchParams({
+  kind: 'chapter_error',
+  manga: series.title,
+  chapter: String(chapter.number),
+})}`;
+const progress = JSON.stringify({ slug, title: series.title, cover: getCoverUrl(series), ch: chapter.number });
 ---
 
 <!DOCTYPE html>
@@ -34,220 +45,311 @@ const nextUrl = nextChapter ? `/manga/${slug}/${nextChapter.number}` : null;
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#050505" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap"
-      rel="stylesheet"
-    />
-    <title>
-      {series.title} — Cap. {chapter.number}{chapter.title ? ` — ${chapter.title}` : ''} — Yomiru
-    </title>
-    <style>
+    <meta name="description" content={`Lee ${series.title} ${chapterLabel} en Yomiru.`} />
+    <title>{series.title} — {chapterLabel}{chapterTitle ? ` — ${chapterTitle}` : ''} — Yomiru</title>
+    <script is:inline>
+      // Pages report failures from their onerror attribute; two or more show the chapter notice.
+      window.readerPageError = function () {
+        window.readerErrors = (window.readerErrors || 0) + 1;
+        if (window.readerErrors === 2) document.documentElement.classList.add('has-broken-pages');
+      };
+    </script>
+    <style is:global>
+      :root { color-scheme: dark; }
+      html { -webkit-tap-highlight-color: transparent; }
       body {
         background-color: #050505;
-        color: #F1F5FA;
-        font-family: 'Inter', 'Noto Sans JP', system-ui, sans-serif;
+        color: #f1f5fa;
+        /* The reader is images: system fonts paint the bar without waiting on a webfont. */
+        font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans JP', sans-serif;
       }
       ::selection { background: rgba(233, 80, 0, 0.35); color: #ff9b61; }
-      .yomiru-bolt-fill { animation: yomiru-bolt-fill 1.3s ease-in-out infinite; }
-      @keyframes yomiru-bolt-fill {
-        0%   { y: 24; height: 0; opacity: 1; }
-        55%  { y: 0;  height: 24; opacity: 1; }
-        85%  { y: 0;  height: 24; opacity: 0.95; }
-        100% { y: 0;  height: 24; opacity: 0; }
+      a, button { touch-action: manipulation; }
+
+      .reader-bar {
+        position: sticky;
+        top: 0;
+        z-index: 50;
+        transition: transform 220ms cubic-bezier(0.23, 1, 0.32, 1);
       }
-      .yomiru-bolt { filter: drop-shadow(0 0 4px rgba(233, 80, 0, 0.55)); }
-      .yomiru-nav-bolt { filter: drop-shadow(0 0 14px rgba(233, 80, 0, 0.7)); }
-      #yomiru-nav-loader.flex { display: flex; }
-      .yomiru-img-wrap {
-        position: relative;
-        width: 100%;
-        min-height: 120px;
-        background: rgba(255,255,255,0.02);
+      .reader-bar.is-hidden:not(:focus-within) { transform: translateY(-100%); }
+
+      .reader-page { position: relative; margin: 0; background: rgba(255, 255, 255, 0.03); }
+      /* No stored size: hold a typical page shape until the image knows its own. */
+      .reader-page[data-state='loading']:not([data-sized]) { aspect-ratio: 5 / 7; }
+      .reader-page img { display: block; width: 100%; height: auto; }
+      .reader-page:not([data-state='loaded']) img { position: absolute; inset: 0; height: 100%; opacity: 0; }
+      /* A failed page collapses to its message, so a broken chapter isn't a wall of empty boxes. */
+      .reader-page[data-state='error'] { min-height: 10rem; }
+      .broken-notice { display: none; }
+      html.has-broken-pages .broken-notice { display: block; }
+      .reader-page__status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+      .reader-page[data-state='loaded'] .reader-page__status { display: none; }
+      .reader-page:not([data-state='error']) .reader-page__error,
+      .reader-page[data-state='error'] .reader-page__bolt { display: none; }
+      .reader-page__bolt { animation: reader-pulse 1.1s ease-in-out infinite; }
+      @keyframes reader-pulse { 50% { opacity: 0.35; } }
+
+      .nav-progress {
+        position: fixed;
+        inset: 0 0 auto;
+        z-index: 60;
+        height: 2px;
+        background: #e95000;
+        transform: scaleX(0);
+        transform-origin: left;
+        opacity: 0;
+        pointer-events: none;
       }
-      .yomiru-img-wrap .yomiru-img-loader {
-        position: absolute;
-        inset: 0;
-        display: flex;
-        align-items: center;
-        justify-content: center;
+      html.is-navigating .nav-progress { opacity: 1; transform: scaleX(0.85); transition: transform 2.5s cubic-bezier(0.23, 1, 0.32, 1); }
+
+      @media (prefers-reduced-motion: reduce) {
+        .reader-bar { transition: none; }
+        .reader-page__bolt { animation: none; }
+        html.is-navigating .nav-progress { transition: none; transform: scaleX(1); }
       }
-      .yomiru-img-wrap img { display: block; width: 100%; }
-      .yomiru-img-wrap img[data-loaded="true"] + .yomiru-img-loader { display: none; }
     </style>
   </head>
-  <body class="min-h-screen antialiased">
-    <div
-      id="yomiru-nav-loader"
-      class="fixed inset-0 z-[100] items-center justify-center pointer-events-none hidden"
-      style="background: rgba(2, 24, 43, 0.65); backdrop-filter: blur(6px);"
-      aria-hidden="true"
-      role="status"
-    >
-      <div
-        id="yomiru-reader-loader-lottie"
-        class="h-36 w-36 sm:h-56 sm:w-56 lg:h-72 lg:w-72"
-        data-lottie-path="/gibliloading.json"
-      ></div>
-    </div>
-    <script is:inline>
-      (function () {
-        const loader = document.getElementById('yomiru-nav-loader');
-        if (!loader) return;
-        const show = () => { loader.classList.remove('hidden'); loader.classList.add('flex'); };
-        const hide = () => { loader.classList.add('hidden'); loader.classList.remove('flex'); };
-        document.addEventListener('click', (e) => {
-          const a = e.target instanceof Element ? e.target.closest('a[href]') : null;
-          if (!a) return;
-          if (a.target === '_blank' || a.hasAttribute('download')) return;
-          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-          const href = a.getAttribute('href') || '';
-          if (!href || href.startsWith('#') || href.startsWith('mailto:') || href.startsWith('tel:')) return;
-          try {
-            const url = new URL(href, location.href);
-            if (url.origin !== location.origin) return;
-            if (url.pathname === location.pathname && url.search === location.search) return;
-          } catch { return; }
-          show();
-        });
-        window.addEventListener('pageshow', hide);
-        window.addEventListener('pagehide', hide);
-      })();
-    </script>
-    <script>
-      import lottie from 'lottie-web';
+  <body class="min-h-screen antialiased" data-prev={prevUrl ?? ''} data-next={nextUrl ?? ''}>
+    <div class="nav-progress" aria-hidden="true"></div>
 
-      function mountReaderLoader() {
-        const node = document.getElementById('yomiru-reader-loader-lottie');
-        if (!node || node.dataset.lottieMounted === '1') return;
-
-        lottie.loadAnimation({
-          container: node,
-          renderer: 'svg',
-          loop: true,
-          autoplay: true,
-          path: node.dataset.lottiePath ?? '/gibliloading.json',
-        });
-        node.dataset.lottieMounted = '1';
-      }
-
-      mountReaderLoader();
-      document.addEventListener('astro:page-load', mountReaderLoader);
-    </script>
-
-    <!-- Top nav bar -->
-    <header class="border-b border-white/5 bg-primary-900/70 backdrop-blur-xl sticky top-0 z-50">
-      <nav class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between">
-        <a href="/" class="flex items-center gap-2 font-bold text-lg tracking-tight text-white/90 hover:text-white transition-colors">
-          <span class="relative flex items-center justify-center w-8 h-8 rounded-lg bg-accent text-zinc-950 shadow-lg shadow-accent/30">
-            <span class="text-lg font-black">読</span>
-          </span>
-          <span>Yomiru</span>
+    <header id="reader-bar" class="reader-bar border-b border-white/5 bg-primary-900/90 backdrop-blur-xl">
+      <nav aria-label="Navegación del capítulo" class="mx-auto flex h-12 max-w-3xl items-center gap-1 px-1.5 sm:px-3">
+        <a
+          href="/"
+          aria-label="Yomiru, inicio"
+          class="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+        >
+          <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-base font-black text-zinc-950">読</span>
         </a>
-        <div class="flex items-center gap-4">
-          <a href="/mangas" class="hidden sm:inline text-xs text-zinc-400 hover:text-accent transition-colors">
-            Catálogo
+        <a
+          href={seriesUrl}
+          class="flex h-11 min-w-0 flex-1 items-center gap-1 rounded-lg px-1.5 text-sm text-zinc-300 transition-colors hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+        >
+          <svg class="h-4 w-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+          </svg>
+          <span class="truncate">{series.title}</span>
+        </a>
+        <span class="flex-shrink-0 px-1 text-sm font-bold tabular-nums text-white">Cap. {chapter.number}</span>
+        {prevUrl ? (
+          <a
+            href={prevUrl}
+            aria-label={`Capítulo anterior (${prevChapter!.number})`}
+            title="Capítulo anterior (←)"
+            class="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-lg text-zinc-300 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+          >
+            <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+            </svg>
           </a>
-          <a href={`/manga/${slug}`} class="text-xs text-zinc-400 hover:text-accent transition-colors">
-          ← Volver a la serie
+        ) : (
+          <span class="flex h-11 w-11 flex-shrink-0 items-center justify-center text-zinc-700" aria-hidden="true">
+            <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+            </svg>
+          </span>
+        )}
+        {nextUrl ? (
+          <a
+            href={nextUrl}
+            aria-label={`Capítulo siguiente (${nextChapter!.number})`}
+            title="Capítulo siguiente (→)"
+            class="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-lg text-zinc-300 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+          >
+            <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+            </svg>
           </a>
-        </div>
+        ) : (
+          <span class="flex h-11 w-11 flex-shrink-0 items-center justify-center text-zinc-700" aria-hidden="true">
+            <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+            </svg>
+          </span>
+        )}
       </nav>
     </header>
 
-    <!-- Chapter nav (React island for keyboard support) -->
-    <ChapterNav
-      client:load
-      prevUrl={prevUrl}
-      nextUrl={nextUrl}
-      seriesUrl={`/manga/${slug}`}
-      seriesTitle={series.title}
-      chapterNumber={chapter.number}
-    />
+    <main>
+      <h1 class="px-4 pb-4 pt-5 text-center text-balance">
+        <span class={chapterTitle ? 'block text-xs font-bold uppercase tracking-[0.2em] text-accent' : 'block text-lg font-semibold text-white'}>
+          {chapterLabel}
+        </span>
+        {chapterTitle && <span class="mt-1 block text-lg font-semibold text-white">{chapterTitle}</span>}
+      </h1>
 
-    <!-- Chapter title -->
-    <div class="text-center py-8">
-      <div class="inline-flex items-center gap-2 mb-2">
-        <span class="w-1 h-3 rounded-full bg-accent"></span>
-        <span class="text-accent text-[10px] font-bold tracking-[0.2em] uppercase">Capítulo {chapter.number}</span>
-        <span class="w-1 h-3 rounded-full bg-accent"></span>
+      <div class="broken-notice mx-auto mb-4 max-w-3xl px-4" role="status">
+        <p class="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
+          Algunas páginas de este capítulo no cargan.
+          <a href={reportUrl} class="font-semibold text-white underline underline-offset-2">Avísanos</a> y lo reparamos.
+        </p>
       </div>
-      {chapter.title && (
-        <h1 class="text-white text-xl font-semibold">{chapter.title}</h1>
-      )}
-    </div>
 
-    <!-- Pages: vertical scroll reader -->
-    <div class="max-w-3xl mx-auto px-2 pb-12">
+      <svg width="0" height="0" class="absolute" aria-hidden="true">
+        <symbol id="reader-bolt" viewBox="0 0 24 24">
+          <path d="M13 2 L4 14 h6 l-2 8 L20 10 h-6 l1 -8 Z" fill="none" stroke="#E95000" stroke-width="1.4" stroke-linejoin="round" />
+        </symbol>
+      </svg>
+
       {pages.length === 0 ? (
-        <div class="text-center py-24 text-zinc-500">
-          <p class="text-4xl mb-4 text-accent">読</p>
-          <p>No pages found for this chapter.</p>
+        <div class="px-4 py-24 text-center text-zinc-400">
+          <p>Este capítulo todavía no tiene páginas.</p>
+          <a href={reportUrl} class="mt-3 inline-flex min-h-11 items-center text-sm font-semibold text-accent underline-offset-4 hover:underline">
+            Avísanos para revisarlo
+          </a>
         </div>
       ) : (
-        <div class="flex flex-col gap-0.5">
+        <div id="reader-pages" class="mx-auto flex max-w-3xl flex-col gap-0.5 sm:px-2">
           {pages.map((page, i) => {
-            const src = page.sourceUrl;
-            const ratioStyle = page.width && page.height ? `aspect-ratio: ${page.width} / ${page.height}` : '';
+            const sized = Boolean(page.width && page.height);
             return (
-              <div class="yomiru-img-wrap" style={ratioStyle}>
+              <figure class="reader-page" data-state="loading" data-sized={sized ? '' : undefined}>
                 <img
-                  src={src}
-                  alt={`Page ${page.idx + 1}`}
+                  src={page.sourceUrl}
+                  alt={`Página ${i + 1}`}
+                  width={sized ? page.width! : undefined}
+                  height={sized ? page.height! : undefined}
                   loading={i < 3 ? 'eager' : 'lazy'}
-                  class="w-full block"
-                  onload="this.dataset.loaded='true'"
-                  data-loaded="false"
+                  fetchpriority={i === 0 ? 'high' : undefined}
+                  decoding="async"
+                  onload="this.parentElement.dataset.state='loaded'"
+                  onerror="this.parentElement.dataset.state='error';window.readerPageError()"
                 />
-                <div class="yomiru-img-loader">
-                  <svg width="44" height="44" viewBox="0 0 24 24" class="yomiru-bolt">
-                    <defs>
-                      <clipPath id={`img-clip-${i}`}><path d="M13 2 L4 14 h6 l-2 8 L20 10 h-6 l1 -8 Z" /></clipPath>
-                      <linearGradient id={`img-grad-${i}`} x1="0" y1="1" x2="0" y2="0">
-                        <stop offset="0%" stop-color="#4A1A00" />
-                        <stop offset="100%" stop-color="#E95000" />
-                      </linearGradient>
-                    </defs>
-                    <path d="M13 2 L4 14 h6 l-2 8 L20 10 h-6 l1 -8 Z" fill="none" stroke="#E95000" stroke-width="1.4" stroke-linejoin="round" />
-                    <g clip-path={`url(#img-clip-${i})`}><rect x="0" width="24" fill={`url(#img-grad-${i})`} class="yomiru-bolt-fill" /></g>
-                  </svg>
+                <div class="reader-page__status">
+                  <svg class="reader-page__bolt h-11 w-11" aria-hidden="true"><use href="#reader-bolt" /></svg>
+                  <div class="reader-page__error px-6 text-center">
+                    <p class="text-sm text-zinc-300">No se pudo cargar la página {i + 1}.</p>
+                    <button
+                      type="button"
+                      data-retry
+                      class="mt-3 inline-flex min-h-11 items-center rounded-full border border-white/15 px-5 text-sm font-semibold text-white transition-colors hover:border-accent/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                    >
+                      Reintentar
+                    </button>
+                  </div>
                 </div>
-              </div>
+              </figure>
             );
           })}
         </div>
       )}
-    </div>
 
-    <!-- Bottom nav -->
-    <div class="border-t border-white/5 bg-primary-900/70 backdrop-blur-xl py-5">
-      <div class="max-w-3xl mx-auto px-4 flex items-center justify-between gap-4">
-        <a href={`/manga/${slug}`} class="text-sm text-zinc-400 hover:text-accent transition-colors flex items-center gap-1.5">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h16M4 18h16" />
-          </svg>
-          Lista de capítulos
-        </a>
-        <div class="flex gap-3">
-          {prevUrl && (
-            <a href={prevUrl} class="text-sm text-zinc-400 hover:text-accent transition-colors flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-white/10 hover:border-accent/50">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <nav id="reader-end" aria-label="Fin del capítulo" class="mx-auto max-w-3xl px-4 pb-16 pt-10">
+        {nextUrl ? (
+          <a
+            href={nextUrl}
+            class="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-accent px-6 text-base font-bold text-zinc-950 transition-colors hover:bg-accent-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          >
+            Siguiente: Capítulo {nextChapter!.number}
+            <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M9 5l7 7-7 7" />
+            </svg>
+          </a>
+        ) : (
+          <div class="rounded-2xl border border-white/10 px-6 py-5 text-center">
+            <p class="text-base font-semibold text-white">Estás al día</p>
+            <p class="mt-1 text-sm text-zinc-400">Es el último capítulo disponible de {series.title}.</p>
+          </div>
+        )}
+        <div class="mt-3 flex items-center justify-between gap-3 text-sm">
+          {prevUrl ? (
+            <a href={prevUrl} class="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-zinc-300 transition-colors hover:text-white">
+              <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
               </svg>
-              Prev
+              Capítulo {prevChapter!.number}
             </a>
-          )}
-          {nextUrl && (
-            <a href={nextUrl} class="text-sm text-zinc-950 font-semibold transition-colors flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-accent hover:bg-accent-400 shadow-glow-accent">
-              Next
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
-              </svg>
-            </a>
-          )}
+          ) : <span />}
+          <a href={seriesUrl} class="inline-flex min-h-11 items-center rounded-lg px-2 text-zinc-300 transition-colors hover:text-white">
+            Todos los capítulos
+          </a>
         </div>
-      </div>
-    </div>
+        <p class="mt-6 text-center text-xs text-zinc-400">
+          ¿Faltan páginas o alguna no carga?
+          <a href={reportUrl} class="font-semibold text-zinc-300 underline underline-offset-4 hover:text-white">Avísanos</a>
+        </p>
+      </nav>
+    </main>
+
+    <script is:inline define:vars={{ progress }}>
+      (function () {
+        const body = document.body;
+        const root = document.documentElement;
+
+        // Remember where the reader is, for "Continuar leyendo".
+        try {
+          const KEY = 'yomiru:progress:v1';
+          const entry = Object.assign(JSON.parse(progress), { at: Date.now() });
+          const list = JSON.parse(localStorage.getItem(KEY) || '[]').filter((e) => e && e.slug !== entry.slug);
+          localStorage.setItem(KEY, JSON.stringify([entry, ...list].slice(0, 20)));
+        } catch {}
+
+        // Hide the bar while reading down, bring it back on scroll up, at the end, or on tap.
+        const bar = document.getElementById('reader-bar');
+        let lastY = scrollY;
+        addEventListener('scroll', () => {
+          const max = root.scrollHeight - innerHeight;
+          const y = Math.max(0, Math.min(scrollY, max));
+          if (Math.abs(y - lastY) < 6) return;
+          bar.classList.toggle('is-hidden', y > lastY && y > 48 && y < max - 120);
+          lastY = y;
+        }, { passive: true });
+
+        const pagesEl = document.getElementById('reader-pages');
+        pagesEl?.addEventListener('click', (e) => {
+          const retry = e.target instanceof Element ? e.target.closest('[data-retry]') : null;
+          if (retry) {
+            const fig = retry.closest('.reader-page');
+            const img = fig.querySelector('img');
+            const src = img.src;
+            fig.dataset.state = 'loading';
+            img.removeAttribute('src');
+            img.src = src;
+            return;
+          }
+          if (scrollY > 48) bar.classList.toggle('is-hidden');
+        });
+
+        // ← / → (or A / D) change chapter.
+        addEventListener('keydown', (e) => {
+          if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+          const t = e.target;
+          if (t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+          const key = e.key.toLowerCase();
+          const href = key === 'arrowleft' || key === 'a' ? body.dataset.prev : key === 'arrowright' || key === 'd' ? body.dataset.next : '';
+          if (href) {
+            root.classList.add('is-navigating');
+            location.href = href;
+          }
+        });
+
+        // A thin progress line while the next page loads.
+        document.addEventListener('click', (e) => {
+          const a = e.target instanceof Element ? e.target.closest('a[href]') : null;
+          if (!a || a.target === '_blank' || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+          try {
+            const url = new URL(a.href);
+            if (url.origin === location.origin && url.pathname !== location.pathname) root.classList.add('is-navigating');
+          } catch {}
+        });
+        addEventListener('pageshow', () => root.classList.remove('is-navigating'));
+
+        // Near the end, fetch the next chapter's page so "Siguiente" opens without waiting.
+        const next = body.dataset.next;
+        const end = document.getElementById('reader-end');
+        if (next && end && 'IntersectionObserver' in window) {
+          const io = new IntersectionObserver((entries) => {
+            if (!entries.some((en) => en.isIntersecting)) return;
+            io.disconnect();
+            const link = document.createElement('link');
+            link.rel = 'prefetch';
+            link.href = next;
+            document.head.append(link);
+          }, { rootMargin: '2000px 0px' });
+          io.observe(end);
+        }
+      })();
+    </script>
   </body>
 </html>

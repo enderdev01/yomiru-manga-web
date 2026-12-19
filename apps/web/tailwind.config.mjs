@@ -1,4 +1,6 @@
 export default {
+  // Touch screens keep :hover after a tap; only apply hover styles where a real pointer hovers.
+  future: { hoverOnlyWhenSupported: true },
   content: ['./src/**/*.{astro,html,js,jsx,ts,tsx}'],
   theme: {
     extend: {

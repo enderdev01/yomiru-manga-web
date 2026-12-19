@@ -60,7 +60,7 @@ export default function SeriesComments({ slug, isLoggedIn, currentUserEmail, com
             Comentarios
           </h2>
         </div>
-        <p className="text-sm text-zinc-500">{isLoading ? 'Cargando...' : `${comments.length} recientes`}</p>
+        <p className="text-sm text-zinc-400">{isLoading ? 'Cargando...' : `${comments.length} recientes`}</p>
       </div>
 
       {commentStatus === 'ok' && (
@@ -133,7 +133,7 @@ export default function SeriesComments({ slug, isLoggedIn, currentUserEmail, com
         )}
 
         {!hasError && !isLoading && comments.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-zinc-800 bg-zinc-900/30 px-4 py-8 text-center text-sm text-zinc-500">
+          <div className="rounded-xl border border-dashed border-zinc-800 bg-zinc-900/30 px-4 py-8 text-center text-sm text-zinc-400">
             Todavía no hay comentarios. Sé el primero en romper el hielo.
           </div>
         ) : null}
@@ -142,7 +142,7 @@ export default function SeriesComments({ slug, isLoggedIn, currentUserEmail, com
           <article key={comment.id} className="rounded-xl border border-zinc-800 bg-zinc-900/55 p-4">
             <div className="mb-2 flex items-center justify-between gap-3">
               <p className="text-sm font-black text-white">{comment.author_name ?? 'Lector'}</p>
-              <time className="text-[10px] font-bold uppercase tracking-widest text-zinc-600" dateTime={comment.created_at}>
+              <time className="text-[10px] font-bold uppercase tracking-widest text-zinc-400" dateTime={comment.created_at}>
                 {new Date(comment.created_at).toLocaleDateString('es-PE', { day: '2-digit', month: 'short', year: 'numeric' })}
               </time>
             </div>

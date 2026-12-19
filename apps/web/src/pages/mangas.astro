@@ -1,7 +1,6 @@
 ---
 import Base from '../layouts/Base.astro';
 import MangaCard from '../components/MangaCard.astro';
-import SearchBar from '../components/SearchBar.tsx';
 import {
   getCatalogFilters,
   getCatalogSeries,
@@ -50,6 +49,14 @@ const windowStart = totalPages <= 7
       ? totalPages - 6
       : currentPage - 3;
 const pageWindow = Array.from({ length: windowSize }, (_, i) => windowStart + i);
+const sortLabels: Record<CatalogSort, string> = {
+  added: 'recién agregadas primero',
+  updated: 'actualizadas recientemente primero',
+  popular: 'más populares primero',
+  rating: 'mejor puntaje primero',
+  title: 'en orden alfabético',
+};
+const seriesCount = total === 1 ? '1 serie' : `${total.toLocaleString('es')} series`;
 
 function hrefWith(next: Record<string, string | number | undefined>) {
   const params = new URLSearchParams(Astro.url.searchParams);
@@ -67,15 +74,17 @@ function hrefWith(next: Record<string, string | number | undefined>) {
     <section class="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
       <div class="space-y-2">
         <p class="text-accent text-[10px] font-black uppercase tracking-[0.28em]">Catálogo</p>
-        <h1 class="text-4xl md:text-6xl font-black italic tracking-tighter uppercase leading-none text-white">
-          Todos los mangas
+        <h1 class="text-4xl md:text-6xl font-black italic tracking-tighter uppercase leading-none text-white text-balance break-words">
+          {query ? `Resultados para “${query}”` : 'Todos los mangas'}
         </h1>
-        <p class="text-sm text-zinc-500">
-          {total.toLocaleString()} series ordenadas por agregado reciente.
+        <p class="text-sm text-zinc-400">
+          {seriesCount}, {sortLabels[sort]}.
+          {query && (
+            <a href={hrefWith({ q: undefined, page: 1 })} class="ml-1 font-semibold text-accent underline-offset-4 hover:underline">
+              Quitar búsqueda
+            </a>
+          )}
         </p>
-      </div>
-      <div class="w-full lg:w-[420px]">
-        <SearchBar client:load />
       </div>
     </section>
 
@@ -88,7 +97,7 @@ function hrefWith(next: Record<string, string | number | undefined>) {
       <input type="hidden" name="view" value={view} />
 
       <label class="space-y-1">
-        <span class="text-[10px] font-black uppercase tracking-[0.16em] text-zinc-500">Categoría</span>
+        <span class="text-[10px] font-black uppercase tracking-[0.16em] text-zinc-400">Categoría</span>
         <select name="genre" class="w-full rounded-lg bg-zinc-950 border border-zinc-800 px-3 py-2.5 text-sm text-white focus:outline-none focus:border-accent">
           <option value="">Todas</option>
           {filters.genres.map((g) => (
@@ -98,7 +107,7 @@ function hrefWith(next: Record<string, string | number | undefined>) {
       </label>
 
       <label class="space-y-1">
-        <span class="text-[10px] font-black uppercase tracking-[0.16em] text-zinc-500">Año</span>
+        <span class="text-[10px] font-black uppercase tracking-[0.16em] text-zinc-400">Año</span>
         <select name="year" class="w-full rounded-lg bg-zinc-950 border border-zinc-800 px-3 py-2.5 text-sm text-white focus:outline-none focus:border-accent">
           <option value="">Todos</option>
           {filters.years.map((y) => (
@@ -108,7 +117,7 @@ function hrefWith(next: Record<string, string | number | undefined>) {
       </label>
 
       <label class="space-y-1">
-        <span class="text-[10px] font-black uppercase tracking-[0.16em] text-zinc-500">Orden</span>
+        <span class="text-[10px] font-black uppercase tracking-[0.16em] text-zinc-400">Orden</span>
         <select name="sort" class="w-full rounded-lg bg-zinc-950 border border-zinc-800 px-3 py-2.5 text-sm text-white focus:outline-none focus:border-accent">
           <option value="added" selected={sort === 'added'}>Recién agregados</option>
           <option value="updated" selected={sort === 'updated'}>Actualizados</option>
@@ -119,7 +128,7 @@ function hrefWith(next: Record<string, string | number | undefined>) {
       </label>
 
       <div class="space-y-1">
-        <span class="block text-[10px] font-black uppercase tracking-[0.16em] text-zinc-500">Vista</span>
+        <span class="block text-[10px] font-black uppercase tracking-[0.16em] text-zinc-400">Vista</span>
         <div class="inline-flex rounded-lg border border-zinc-800 bg-zinc-950 overflow-hidden">
           <a
             href={hrefWith({ view: 'grid', page: 1 })}
@@ -157,7 +166,7 @@ function hrefWith(next: Record<string, string | number | undefined>) {
         </button>
         <a
           href="/mangas"
-          class="rounded-lg border border-zinc-800 bg-zinc-950 px-4 py-2.5 text-xs font-black uppercase tracking-widest text-zinc-500 hover:text-white transition-colors whitespace-nowrap"
+          class="rounded-lg border border-zinc-800 bg-zinc-950 px-4 py-2.5 text-xs font-black uppercase tracking-widest text-zinc-400 hover:text-white transition-colors whitespace-nowrap"
         >
           Limpiar
         </a>
@@ -165,7 +174,7 @@ function hrefWith(next: Record<string, string | number | undefined>) {
     </form>
 
     {series.length === 0 ? (
-      <div class="text-center py-24 text-zinc-500 border border-dashed border-white/10 rounded-2xl bg-ink-800/40">
+      <div class="text-center py-24 text-zinc-400 border border-dashed border-white/10 rounded-2xl bg-ink-800/40">
         <p class="text-5xl mb-4 text-accent">読</p>
         <p class="text-lg text-zinc-300">No hay mangas con esos filtros.</p>
       </div>
@@ -191,24 +200,25 @@ function hrefWith(next: Record<string, string | number | undefined>) {
         {series.map((s) => (
           <a
             href={`/manga/${s.slug}`}
-            class="group grid grid-cols-[72px_1fr_auto] gap-4 items-center rounded-2xl border border-zinc-800 bg-zinc-900/50 p-3 hover:border-accent/40 hover:bg-zinc-900 transition-colors"
+            class="group grid grid-cols-[72px_1fr] gap-4 items-center rounded-2xl border border-zinc-800 bg-zinc-900/50 p-3 hover:border-accent/40 hover:bg-zinc-900 transition-colors"
           >
             <img
               src={getCoverUrl(s)}
-              alt={s.title}
+              alt=""
               loading="lazy"
+              width="72"
+              height="108"
               class="w-[72px] aspect-[2/3] rounded-lg object-cover bg-zinc-800"
               onerror="this.src='/placeholder-cover.svg'"
             />
             <div class="min-w-0">
               <h2 class="text-lg font-black italic text-white line-clamp-1 group-hover:text-accent transition-colors">{s.title}</h2>
-              <div class="mt-2 flex flex-wrap gap-2 text-[10px] font-black uppercase tracking-widest text-zinc-500">
+              <div class="mt-2 flex flex-wrap gap-2 text-[10px] font-black uppercase tracking-widest text-zinc-400">
                 {s.year && <span>{s.year}</span>}
-                {s.totalChapters != null && <span>{s.totalChapters} capítulos</span>}
+                {s.totalChapters != null && s.totalChapters > 0 && <span class="tabular-nums">{s.totalChapters === 1 ? '1 capítulo' : `${s.totalChapters} capítulos`}</span>}
                 {s.rating != null && <span class="text-accent">★ {s.rating.toFixed(1)}</span>}
               </div>
             </div>
-            <span class="hidden sm:inline-flex text-[11px] font-black uppercase tracking-widest text-accent">Leer</span>
           </a>
         ))}
       </div>

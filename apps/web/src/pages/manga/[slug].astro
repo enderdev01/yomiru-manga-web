@@ -28,21 +28,36 @@ const bannerStatus = Astro.url.searchParams.get('banner');
 const commentStatus = Astro.url.searchParams.get('comment');
 const ratingStatus = Astro.url.searchParams.get('rating');
 const monitorStatus = Astro.url.searchParams.get('monitor');
+const loginHref = `/login?redirect=${encodeURIComponent(`/manga/${slug}`)}`;
 
 let isFavorite = false;
 let isLoggedIn = false;
 let currentUserEmail: string | null = null;
-const communityRating = series.rating ?? null;
-const communityRatingCount = series.voteCount ?? 0;
+let myRating: number | null = null;
+let readerRatings: number[] = [];
 try {
-  const { user } = await getUser(Astro.request, Astro.cookies);
+  const { user, supabase } = await getUser(Astro.request, Astro.cookies);
+  const [ratingsRes, favoriteRes] = await Promise.all([
+    supabase.from('series_ratings').select('rating, user_id').eq('series_slug', slug),
+    user
+      ? supabase.from('user_favorites').select('user_id').eq('user_id', user.id).eq('series_id', series.id).maybeSingle()
+      : Promise.resolve({ data: null }),
+  ]);
+  const rows = (ratingsRes.data ?? []) as Array<{ rating: number; user_id: string }>;
+  readerRatings = rows.map((r) => r.rating);
   if (user) {
     isLoggedIn = true;
     currentUserEmail = user.email ?? null;
+    isFavorite = Boolean(favoriteRes.data);
+    myRating = rows.find((r) => r.user_id === user.id)?.rating ?? null;
   }
 } catch {
   // supabase down — treat as logged out
 }
+const readerAverage = readerRatings.length
+  ? readerRatings.reduce((a, b) => a + b, 0) / readerRatings.length
+  : null;
+const votesLabel = (n: number) => (n === 1 ? '1 voto' : `${n} votos`);
 
 let altTitles: string[] = [];
 try {
@@ -58,193 +73,145 @@ const seriesStatusColor: Record<string, string> = {
 
 const statusLabel = formatStatus(series.status);
 const statusKey = series.status?.toLowerCase() ?? '';
+const statusClass = seriesStatusColor[statusKey] ?? 'bg-white/5 text-zinc-300 border-white/10';
+const chaptersLabel = chapters.length === 1 ? '1 capítulo' : `${chapters.length} capítulos`;
+const starPath = 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z';
 ---
 
 <Base title={series.title} description={series.description ?? undefined}>
   <div class="relative md:-mt-16">
-    <div class="absolute inset-x-0 top-0 h-[620px] overflow-hidden">
+    <div class="absolute inset-x-0 top-0 h-[520px] md:h-[620px] overflow-hidden">
       <img
         src={backgroundUrl ?? coverUrl}
         alt=""
         aria-hidden="true"
+        decoding="async"
         class="h-full w-full object-cover object-center opacity-50 blur-[1px] scale-105"
-        onerror="this.src='/placeholder-cover.svg'"
+        onerror="this.style.visibility='hidden'"
       />
       <div class="absolute inset-0 bg-gradient-to-b from-zinc-950/15 via-zinc-950/72 to-zinc-950" />
       <div class="absolute inset-0 bg-gradient-to-r from-zinc-950 via-zinc-950/55 to-zinc-950/15" />
     </div>
 
-    <section class="relative max-w-[1440px] mx-auto px-4 md:px-8 pt-8 md:pt-28 pb-20">
-      <div class="grid lg:grid-cols-[320px_1fr] gap-8 lg:gap-12 items-start">
-        <aside class="space-y-6">
-          <div class="w-56 sm:w-64 lg:w-full max-w-[320px] mx-auto lg:mx-0 rounded-2xl overflow-hidden border border-white/10 bg-zinc-900 shadow-2xl shadow-black/70">
+    <section class="relative max-w-[1440px] mx-auto px-4 md:px-8 pt-6 md:pt-28 pb-20">
+      <div class="grid lg:grid-cols-[320px_1fr] gap-10 lg:gap-12 items-start">
+        <div class="min-w-0 lg:col-start-2 lg:row-start-1">
+          <div class="flex items-start gap-4">
             <img
               src={coverUrl}
-              alt={series.title}
-              class="w-full aspect-[2/3] object-cover"
+              alt=""
+              width="96"
+              height="144"
+              class="lg:hidden w-24 sm:w-28 aspect-[2/3] flex-shrink-0 rounded-xl object-cover border border-white/10 bg-zinc-900 shadow-xl shadow-black/60"
               onerror="this.src='/placeholder-cover.svg'"
             />
-          </div>
-
-          {isLoggedIn ? (
-            <form method="POST" action={`/api/favorites/${slug}`} class="w-full max-w-[320px] mx-auto lg:mx-0" data-inline-submit data-no-loader>
-              <input type="hidden" name="redirect" value={`/manga/${slug}`} />
-              <input type="hidden" name="action" value="toggle" />
-              <button
-                type="submit"
-                class="inline-submit-loader w-full flex items-center justify-center gap-2 rounded-xl bg-accent px-5 py-4 text-xs font-black uppercase tracking-[0.18em] text-zinc-950 shadow-glow-accent transition-colors hover:bg-white"
-              >
-                <span>{isFavorite ? '★ En tu biblioteca' : '☆ Guardar en biblioteca'}</span>
-              </button>
-            </form>
-          ) : (
-            <div class="w-full max-w-[320px] mx-auto lg:mx-0 space-y-2">
-              <a
-                href={`/login?redirect=${encodeURIComponent(`/manga/${slug}`)}`}
-                data-no-loader
-                class="flex items-center justify-center gap-2 rounded-xl bg-accent px-5 py-4 text-xs font-black uppercase tracking-[0.18em] text-zinc-950 shadow-glow-accent hover:bg-white transition-colors"
-              >
-                ☆ Añadir a favoritos
-              </a>
-              <p class="text-[10px] text-zinc-600 text-center">
-                Necesitas una cuenta para guardar tu biblioteca.
-              </p>
-            </div>
-          )}
-
-          <div class="max-w-[320px] mx-auto lg:mx-0 grid grid-cols-2 gap-3">
-            {statusLabel && (
-              <div>
-                <p class="text-[10px] font-black uppercase tracking-[0.18em] text-zinc-600 mb-1">Estado</p>
-                <span class={`inline-flex rounded-lg border px-3 py-2 text-xs font-black uppercase tracking-widest ${seriesStatusColor[statusKey] ?? 'bg-white/5 text-zinc-300 border-white/10'}`}>
-                  {statusLabel}
-                </span>
-              </div>
-            )}
-            {series.year && (
-              <div>
-                <p class="text-[10px] font-black uppercase tracking-[0.18em] text-zinc-600 mb-1">Año</p>
-                <p class="text-white font-black">{series.year}</p>
-              </div>
-            )}
-            {series.rating != null && (
-              <div>
-                <p class="text-[10px] font-black uppercase tracking-[0.18em] text-zinc-600 mb-1">Puntaje</p>
-                <p class="text-white font-black"><span class="text-accent">★</span> {series.rating.toFixed(1)}</p>
-              </div>
-            )}
-            <div>
-              <p class="text-[10px] font-black uppercase tracking-[0.18em] text-zinc-600 mb-1">Lectores</p>
-              <p class="text-white font-black">
-                {communityRating != null ? communityRating.toFixed(1) : '—'}
-                <span class="text-zinc-500 text-sm font-bold"> / 5</span>
-              </p>
-            </div>
-            <div>
-              <p class="text-[10px] font-black uppercase tracking-[0.18em] text-zinc-600 mb-1">Disponibles</p>
-              <p class="text-white font-black">
-                {chapters.length}
-                {latestChapter && latestChapter.number > chapters.length && (
-                  <span class="text-zinc-500 text-sm font-bold"> / {latestChapter.number}</span>
+            <div class="min-w-0 flex-1">
+              {series.isAdult && (
+                <span class="mb-2 inline-flex rounded-full bg-accent px-2.5 py-1 text-xs font-black text-zinc-950">+18</span>
+              )}
+              <h1 class="text-2xl sm:text-4xl md:text-6xl lg:text-7xl font-black italic tracking-tighter uppercase leading-[0.95] text-white display-shadow text-balance break-words">
+                {series.title}
+              </h1>
+              {altTitles.length > 0 && (
+                <p class="mt-2 text-sm italic text-zinc-400 line-clamp-1">{altTitles.join(' / ')}</p>
+              )}
+              <div class="lg:hidden mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-zinc-300">
+                {statusLabel && (
+                  <span class={`inline-flex rounded-md border px-2 py-0.5 text-xs font-bold ${statusClass}`}>{statusLabel}</span>
                 )}
-              </p>
+                {series.year && <span class="tabular-nums">{series.year}</span>}
+                {series.rating != null && (
+                  <span class="inline-flex items-center gap-1 tabular-nums">
+                    <svg class="h-3.5 w-3.5 text-accent" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d={starPath} /></svg>
+                    {series.rating.toFixed(1)}
+                  </span>
+                )}
+                <span class="tabular-nums">{chaptersLabel}</span>
+              </div>
             </div>
           </div>
 
-          <div class="max-w-[320px] mx-auto lg:mx-0 rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4">
-            <div class="flex items-center justify-between gap-3">
-              <div>
-                <p class="text-[10px] font-black uppercase tracking-[0.18em] text-zinc-600">Tu rating</p>
-                <p class="text-xs text-zinc-500">{communityRatingCount} {communityRatingCount === 1 ? 'voto' : 'votos'}</p>
-              </div>
-            </div>
+          <div class="mt-6 flex flex-wrap items-center gap-3">
+            {oldestChapter && (
+              <a
+                id="read-cta"
+                href={`/manga/${slug}/${oldestChapter.number}`}
+                data-slug={slug}
+                class="inline-flex min-h-12 flex-1 sm:flex-none items-center justify-center gap-2 rounded-xl bg-accent px-7 text-sm font-black uppercase tracking-widest text-zinc-950 shadow-glow-accent transition-colors hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              >
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
+                <span data-cta-label>Empezar a leer</span>
+              </a>
+              <script is:inline>
+                (function () {
+                  const cta = document.getElementById('read-cta');
+                  try {
+                    const list = JSON.parse(localStorage.getItem('yomiru:progress:v1') || '[]');
+                    const entry = list.find((e) => e && e.slug === cta.dataset.slug);
+                    if (!entry || typeof entry.ch !== 'number') return;
+                    cta.href = '/manga/' + cta.dataset.slug + '/' + entry.ch;
+                    cta.querySelector('[data-cta-label]').textContent = 'Continuar: cap. ' + entry.ch;
+                  } catch {}
+                })();
+              </script>
+            )}
+            {latestChapter && latestChapter !== oldestChapter && (
+              <a
+                href={`/manga/${slug}/${latestChapter.number}`}
+                class="inline-flex min-h-12 items-center justify-center rounded-xl border border-zinc-700 bg-zinc-900/80 px-5 text-sm font-black uppercase tracking-widest text-white transition-colors hover:border-accent/60 hover:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              >
+                Último: cap. {latestChapter.number}
+              </a>
+            )}
             {isLoggedIn ? (
-              <form method="POST" action={`/api/series/${slug}/rating`} class="mt-3 flex gap-1" data-inline-submit data-no-loader>
+              <form method="POST" action={`/api/favorites/${slug}`} data-inline-submit data-no-loader>
                 <input type="hidden" name="redirect" value={`/manga/${slug}`} />
-                {[1, 2, 3, 4, 5].map((value) => (
-                  <button
-                    type="submit"
-                    name="rating"
-                    value={value}
-                    aria-label={`Votar ${value} estrellas`}
-                    class="inline-submit-loader flex h-10 flex-1 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-lg text-zinc-600 transition-colors hover:border-accent/50 hover:text-accent"
-                  >
-                    <span>★</span>
-                  </button>
-                ))}
+                <input type="hidden" name="action" value={isFavorite ? 'remove' : 'add'} />
+                <button
+                  type="submit"
+                  aria-pressed={isFavorite ? 'true' : 'false'}
+                  class={`inline-submit-loader inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border px-5 text-sm font-bold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                    isFavorite
+                      ? 'border-accent/50 bg-accent/10 text-accent-300 hover:bg-accent/20'
+                      : 'border-zinc-700 bg-zinc-900/80 text-white hover:border-accent/60 hover:text-accent'
+                  }`}
+                >
+                  <span class="inline-flex items-center gap-2">
+                    <svg class="h-4 w-4" viewBox="0 0 24 24" fill={isFavorite ? 'currentColor' : 'none'} stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d={starPath} /></svg>
+                    {isFavorite ? 'En tu biblioteca' : 'Guardar'}
+                  </span>
+                </button>
               </form>
             ) : (
               <a
-                href={`/login?redirect=${encodeURIComponent(`/manga/${slug}`)}`}
+                href={loginHref}
                 data-no-loader
-                class="mt-3 inline-flex w-full items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5 text-[10px] font-black uppercase tracking-widest text-zinc-300 hover:border-accent/50 hover:text-accent transition-colors"
+                class="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900/80 px-5 text-sm font-bold text-white transition-colors hover:border-accent/60 hover:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
               >
-                Inicia sesión para votar
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d={starPath} /></svg>
+                Guardar
               </a>
             )}
-            {ratingStatus === 'ok' && (
-              <p class="mt-3 text-xs text-emerald-300">Voto guardado.</p>
-            )}
-            {ratingStatus === 'error' && (
-              <p class="mt-3 text-xs text-red-300">No pudimos guardar tu voto.</p>
-            )}
           </div>
-        </aside>
-
-        <div class="min-w-0 pb-2 space-y-10 md:space-y-12">
-          <div class="flex flex-wrap items-center gap-2 mb-4">
-            {series.isAdult && (
-              <span class="rounded-full bg-accent px-2.5 py-1 text-[10px] font-black uppercase tracking-widest text-zinc-950">
-                +18
-              </span>
-            )}
-          </div>
-
-          <h1 class="text-4xl md:text-6xl lg:text-7xl font-black italic tracking-tighter uppercase leading-[0.95] text-white display-shadow">
-            {series.title}
-          </h1>
-
-          {altTitles.length > 0 && (
-            <p class="mt-3 text-sm italic text-zinc-500 line-clamp-1">{altTitles.join(' / ')}</p>
-          )}
 
           {series.description && (
-            <p class="mt-6 max-w-4xl text-base md:text-lg leading-8 text-zinc-300 line-clamp-6">
+            <p class="mt-6 max-w-[70ch] text-base leading-7 text-zinc-300 line-clamp-6">
               {series.description}
             </p>
           )}
 
           {genres.length > 0 && (
-            <div class="mt-6 flex flex-wrap gap-2">
+            <div class="mt-5 flex flex-wrap gap-2">
               {genres.slice(0, 12).map((g) => (
                 <a
                   href={`/mangas?genre=${encodeURIComponent(g)}`}
-                  class="rounded-full bg-zinc-900/80 border border-zinc-800 px-3 py-1.5 text-[10px] font-black uppercase tracking-wider text-zinc-400 hover:border-accent/50 hover:text-accent transition-colors"
+                  class="inline-flex min-h-9 items-center rounded-full bg-zinc-900/80 border border-zinc-800 px-3 text-xs font-bold text-zinc-300 hover:border-accent/50 hover:text-accent transition-colors"
                 >
                   {formatGenre(g)}
                 </a>
               ))}
             </div>
           )}
-
-          <div class="mt-8 flex flex-wrap items-center gap-3">
-            {oldestChapter && (
-              <a
-                href={`/manga/${slug}/${oldestChapter.number}`}
-                class="inline-flex items-center gap-2 rounded-xl bg-white px-7 py-3.5 text-sm font-black uppercase tracking-widest text-zinc-950 hover:bg-accent transition-all"
-              >
-                Leer desde el inicio
-              </a>
-            )}
-            {latestChapter && (
-              <a
-                href={`/manga/${slug}/${latestChapter.number}`}
-                class="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900/80 px-7 py-3.5 text-sm font-black uppercase tracking-widest text-white hover:border-accent/60 hover:text-accent transition-all"
-              >
-                Último cap. {latestChapter.number}
-              </a>
-            )}
-          </div>
 
           {enrichStatus === 'ok' && (
             <div class="mt-4 text-xs px-3 py-2 rounded-md bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
@@ -260,7 +227,7 @@ const statusKey = series.status?.toLowerCase() ?? '';
           {admin && (
             <div class="mt-6 space-y-4 border-t border-zinc-800/60 pt-4">
               <div class="flex flex-wrap items-center gap-2">
-                <span class="text-[10px] font-black uppercase tracking-[0.18em] text-zinc-600">Admin</span>
+                <span class="text-[10px] font-black uppercase tracking-[0.18em] text-zinc-400">Admin</span>
                 <form method="POST" action={`/api/series/${slug}/banner`}>
                   <input type="hidden" name="redirect" value={`/manga/${slug}`} />
                   <button
@@ -295,8 +262,8 @@ const statusKey = series.status?.toLowerCase() ?? '';
                 <input type="hidden" name="redirect" value={`/manga/${slug}`} />
                 <div class="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <p class="text-[10px] font-black uppercase tracking-[0.18em] text-zinc-600">Monitoreo local</p>
-                    <p class="mt-1 text-xs text-zinc-500">
+                    <p class="text-[10px] font-black uppercase tracking-[0.18em] text-zinc-400">Monitoreo local</p>
+                    <p class="mt-1 text-xs text-zinc-400">
                       Marca esta serie para que el worker local la revise y suba nuevos caps a R2.
                     </p>
                   </div>
@@ -332,7 +299,7 @@ const statusKey = series.status?.toLowerCase() ?? '';
                   </label>
                 </div>
 
-                <div class="mt-3 flex flex-wrap gap-3 text-[10px] font-bold uppercase tracking-[0.16em] text-zinc-500">
+                <div class="mt-3 flex flex-wrap gap-3 text-[10px] font-bold uppercase tracking-[0.16em] text-zinc-400">
                   <span>Watch: {series.watchUpdates ? 'on' : 'off'}</span>
                   <span>Auto: {series.autoDownload ? 'on' : 'off'}</span>
                   <span>Último check: {series.lastCheckedAt ? new Date(series.lastCheckedAt).toLocaleString('es-PE') : '—'}</span>
@@ -371,41 +338,117 @@ const statusKey = series.status?.toLowerCase() ?? '';
               No pudimos hablar con Redis/BullMQ del motor local.
             </div>
           )}
-          <div>
-            <div class="flex items-end justify-between gap-4 mb-6">
-              <div>
-                <h2 class="text-3xl md:text-4xl font-black italic tracking-tighter uppercase text-white">
-                  Capítulos
-                  <span class="align-middle text-sm font-black not-italic tracking-[0.16em] text-zinc-600">
-                    {chapters.length} disponibles
-                  </span>
-                </h2>
-              </div>
-            </div>
-
+          <section class="mt-12" aria-labelledby="chapters-title">
+            <h2 id="chapters-title" class="mb-4 flex items-baseline gap-3 text-3xl md:text-4xl font-black italic tracking-tighter uppercase text-white">
+              Capítulos
+              <span class="text-sm font-bold not-italic normal-case tracking-normal text-zinc-400 tabular-nums">{chapters.length}</span>
+            </h2>
             <ChapterList
               client:load
               slug={slug}
+              now={Date.now()}
               chapters={chapters.map((ch) => ({
                 number: ch.number,
                 title: ch.title,
                 language: ch.language,
-                pageCount: ch.pageCount,
-                previewUrl: ch.previewUrl,
                 publishedAt: ch.publishedAt?.toISOString() ?? null,
                 downloadedAt: ch.downloadedAt?.toISOString() ?? null,
               }))}
             />
+          </section>
+
+          <div class="mt-12">
+            <SeriesComments
+              client:visible
+              slug={slug}
+              isLoggedIn={isLoggedIn}
+              currentUserEmail={currentUserEmail}
+              commentStatus={commentStatus}
+            />
+          </div>
+        </div>
+
+        <aside class="space-y-6 lg:col-start-1 lg:row-start-1" aria-label="Datos de la serie">
+          <div class="hidden lg:block w-full max-w-[320px] rounded-2xl overflow-hidden border border-white/10 bg-zinc-900 shadow-2xl shadow-black/70">
+            <img
+              src={coverUrl}
+              alt={`Portada de ${series.title}`}
+              width="320"
+              height="480"
+              class="w-full aspect-[2/3] object-cover"
+              onerror="this.src='/placeholder-cover.svg'"
+            />
           </div>
 
-          <SeriesComments
-            client:load
-            slug={slug}
-            isLoggedIn={isLoggedIn}
-            currentUserEmail={currentUserEmail}
-            commentStatus={commentStatus}
-          />
-        </div>
+          <dl class="hidden lg:grid max-w-[320px] grid-cols-2 gap-x-3 gap-y-4">
+            {statusLabel && (
+              <div>
+                <dt class="text-xs font-bold text-zinc-400 mb-1">Estado</dt>
+                <dd><span class={`inline-flex rounded-lg border px-3 py-1.5 text-xs font-black uppercase tracking-widest ${statusClass}`}>{statusLabel}</span></dd>
+              </div>
+            )}
+            {series.year && (
+              <div>
+                <dt class="text-xs font-bold text-zinc-400 mb-1">Año</dt>
+                <dd class="text-white font-black tabular-nums">{series.year}</dd>
+              </div>
+            )}
+            {series.rating != null && (
+              <div>
+                <dt class="text-xs font-bold text-zinc-400 mb-1">Puntaje</dt>
+                <dd class="text-white font-black tabular-nums">{series.rating.toFixed(1)}</dd>
+              </div>
+            )}
+            <div>
+              <dt class="text-xs font-bold text-zinc-400 mb-1">Capítulos</dt>
+              <dd class="text-white font-black tabular-nums">{chapters.length}</dd>
+            </div>
+          </dl>
+
+          <div class="max-w-[320px] rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4">
+            <div class="flex items-baseline justify-between gap-3">
+              <h2 class="text-sm font-bold text-white">Nota de lectores</h2>
+              <p class="text-sm text-zinc-400 tabular-nums">
+                {readerAverage != null ? (
+                  <><span class="font-bold text-white">{readerAverage.toFixed(1)}</span> / 5 · {votesLabel(readerRatings.length)}</>
+                ) : 'Sin votos'}
+              </p>
+            </div>
+            {isLoggedIn ? (
+              <form method="POST" action={`/api/series/${slug}/rating`} class="mt-3 flex gap-1" data-inline-submit data-no-loader aria-label="Tu voto">
+                <input type="hidden" name="redirect" value={`/manga/${slug}`} />
+                {[1, 2, 3, 4, 5].map((value) => (
+                  <button
+                    type="submit"
+                    name="rating"
+                    value={value}
+                    aria-label={`Votar ${value} de 5`}
+                    aria-pressed={myRating === value ? 'true' : 'false'}
+                    class={`inline-submit-loader flex h-11 flex-1 items-center justify-center rounded-lg border bg-zinc-900 transition-colors hover:border-accent/50 hover:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${
+                      myRating != null && value <= myRating ? 'border-accent/40 text-accent' : 'border-zinc-800 text-zinc-400'
+                    }`}
+                  >
+                    <span><svg class="h-5 w-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d={starPath} /></svg></span>
+                  </button>
+                ))}
+              </form>
+            ) : (
+              <a
+                href={loginHref}
+                data-no-loader
+                class="mt-3 inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 px-3 text-sm font-semibold text-zinc-300 hover:border-accent/50 hover:text-accent transition-colors"
+              >
+                Inicia sesión para votar
+              </a>
+            )}
+            {myRating != null && ratingStatus !== 'error' && (
+              <p class="mt-3 text-xs text-zinc-400">Tu voto: {myRating} de 5.</p>
+            )}
+            {ratingStatus === 'error' && (
+              <p class="mt-3 text-xs text-red-300" role="alert">No se guardó tu voto. Inténtalo de nuevo.</p>
+            )}
+          </div>
+        </aside>
       </div>
     </section>
   </div>
