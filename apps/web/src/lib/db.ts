@@ -46,21 +46,35 @@ async function cachedPublicQuery<T>(key: string, ttlMs: number, fn: () => Promis
   return value;
 }
 
-function r2PublicUrl(): string {
-  const globalEnv = (globalThis as { __ENV__?: Record<string, string> }).__ENV__;
-  return process.env.R2_PUBLIC_URL ?? globalEnv?.R2_PUBLIC_URL ?? '';
-}
-
 export function getCoverUrl(s: Pick<Series, 'coverSourceUrl' | 'coverPath'>): string {
-  if (s.coverPath) return getStorageUrl(s.coverPath);
   if (s.coverSourceUrl) return s.coverSourceUrl;
   return '/placeholder-cover.svg';
 }
 
-export function getStorageUrl(path: string): string {
-  const base = r2PublicUrl();
-  if (base) return `${base}/${path}`;
-  return `/media/${path}`;
+export async function getLegacyMediaSourceUrl(storagePath: string): Promise<string | null> {
+  const result = await getPgDb().execute<{ source_url: string | null }>(sql`
+    SELECT source_url
+    FROM (
+      SELECT ${pages.sourceUrl} AS source_url, 1 AS priority
+      FROM ${pages}
+      WHERE ${pages.storagePath} = ${storagePath}
+      UNION ALL
+      SELECT ${series.coverSourceUrl} AS source_url, 2 AS priority
+      FROM ${series}
+      WHERE ${series.coverPath} = ${storagePath}
+      UNION ALL
+      SELECT ${series.bannerSourceUrl} AS source_url, 3 AS priority
+      FROM ${series}
+      WHERE ${series.bannerPath} = ${storagePath}
+    ) media_sources
+    WHERE source_url IS NOT NULL
+    ORDER BY priority
+    LIMIT 1
+  `);
+  const rows = (result as unknown as { rows?: Array<{ source_url: string | null }> }).rows
+    ?? (result as unknown as Array<{ source_url: string | null }>);
+  const sourceUrl = Array.isArray(rows) ? rows[0]?.source_url : null;
+  return sourceUrl && /^https?:\/\//i.test(sourceUrl) ? sourceUrl : null;
 }
 
 export interface ListOpts {
@@ -303,9 +317,9 @@ export async function getChaptersWithPreviewsBySeries(
       .where(where)
       .orderBy(asc(chapters.number));
 
-    return rows.map(({ previewPath, previewSourceUrl: _previewSourceUrl, ...chapter }) => ({
+    return rows.map(({ previewPath: _previewPath, previewSourceUrl, ...chapter }) => ({
       ...chapter,
-      previewUrl: previewPath ? getStorageUrl(previewPath) : null,
+      previewUrl: previewSourceUrl ?? null,
     }));
   });
 }
@@ -319,7 +333,6 @@ export async function getSeriesBackdropUrl(seriesId: string): Promise<string | n
       .from(series)
       .where(eq(series.id, seriesId))
       .limit(1);
-    if (s?.bannerPath) return getStorageUrl(s.bannerPath);
     if (s?.bannerSourceUrl) return s.bannerSourceUrl;
 
     const rows = await db
@@ -333,7 +346,6 @@ export async function getSeriesBackdropUrl(seriesId: string): Promise<string | n
         and(
           eq(chapters.seriesId, seriesId),
           eq(chapters.downloadStatus, 'completed'),
-          sql`${pages.storagePath} IS NOT NULL`,
           sql`${pages.idx} > 0`,
         ),
       )
@@ -342,7 +354,6 @@ export async function getSeriesBackdropUrl(seriesId: string): Promise<string | n
 
     const row = rows[0];
     if (!row) return null;
-    if (row.storagePath) return getStorageUrl(row.storagePath);
     return row.sourceUrl ?? null;
   });
 }
@@ -362,8 +373,7 @@ export async function getSeriesBackdropMap(seriesIds: string[]): Promise<Map<str
     const map = new Map<string, string>();
     const needPage: string[] = [];
     for (const r of bannerRows) {
-      if (r.bannerPath) map.set(r.id, getStorageUrl(r.bannerPath));
-      else if (r.bannerSourceUrl) map.set(r.id, r.bannerSourceUrl);
+      if (r.bannerSourceUrl) map.set(r.id, r.bannerSourceUrl);
       else needPage.push(r.id);
     }
     if (needPage.length === 0) return map;
@@ -382,14 +392,13 @@ export async function getSeriesBackdropMap(seriesIds: string[]): Promise<Map<str
       INNER JOIN ${pages} ON ${pages.chapterId} = ${chapters.id}
       WHERE ${chapters.seriesId} IN (${idList})
         AND ${chapters.downloadStatus} = 'completed'
-        AND ${pages.storagePath} IS NOT NULL
         AND ${pages.idx} > 0
       ORDER BY ${chapters.seriesId}, ${chapters.number} DESC, ${pages.idx} ASC
     `);
 
     const rows = (result as unknown as { rows?: typeof result }).rows ?? (result as unknown as typeof result);
     for (const r of Array.isArray(rows) ? rows : []) {
-      const url = r.storage_path ? getStorageUrl(r.storage_path) : r.source_url;
+      const url = r.source_url;
       if (url) map.set(r.series_id, url);
     }
     return map;
@@ -765,7 +774,7 @@ export async function getSeriesPageBundle(
               .from(seriesGenres)
               .innerJoin(series, eq(series.id, seriesGenres.seriesId))
               .where(eq(series.slug, slug)),
-            db.execute<{ chapter_id: string; preview_path: string | null }>(sql`
+            db.execute<{ chapter_id: string; preview_source_url: string | null }>(sql`
               WITH target_chapters AS (
                 SELECT
                   ${chapters.id} AS chapter_id,
@@ -777,16 +786,15 @@ export async function getSeriesPageBundle(
               ranked_pages AS (
                 SELECT
                   target_chapters.chapter_id,
-                  ${pages.storagePath} AS preview_path,
+                  ${pages.sourceUrl} AS preview_source_url,
                   ROW_NUMBER() OVER (
                     PARTITION BY target_chapters.chapter_id
                     ORDER BY ABS(${pages.idx} - target_chapters.preview_idx), ${pages.idx}
                   ) AS rn
                 FROM target_chapters
                 INNER JOIN ${pages} ON ${pages.chapterId} = target_chapters.chapter_id
-                WHERE ${pages.storagePath} IS NOT NULL
               )
-              SELECT chapter_id, preview_path
+              SELECT chapter_id, preview_source_url
               FROM ranked_pages
               WHERE rn = 1
             `),
@@ -814,25 +822,21 @@ export async function getSeriesPageBundle(
       const s = seriesRow[0];
       if (!s) return null;
       const previewRows =
-        (previewRowsResult as unknown as { rows?: Array<{ chapter_id: string; preview_path: string | null }> }).rows
-        ?? (previewRowsResult as unknown as Array<{ chapter_id: string; preview_path: string | null }>);
+        (previewRowsResult as unknown as { rows?: Array<{ chapter_id: string; preview_source_url: string | null }> }).rows
+        ?? (previewRowsResult as unknown as Array<{ chapter_id: string; preview_source_url: string | null }>);
       const previewMap = new Map<string, string>();
       for (const row of Array.isArray(previewRows) ? previewRows : []) {
-        if (row.preview_path) previewMap.set(row.chapter_id, row.preview_path);
+        if (row.preview_source_url) previewMap.set(row.chapter_id, row.preview_source_url);
       }
 
       const chaptersOut: ChapterWithPreview[] = chapterRows.map((ch) => ({
         ...ch,
-        previewUrl: previewMap.get(ch.id) ? getStorageUrl(previewMap.get(ch.id)!) : null,
+        previewUrl: previewMap.get(ch.id) ?? null,
       }));
       const backdrop = backdropRow[0];
-      const backgroundUrl = s.bannerPath
-        ? getStorageUrl(s.bannerPath)
-        : s.bannerSourceUrl
+      const backgroundUrl = s.bannerSourceUrl
           ? s.bannerSourceUrl
-          : backdrop?.storagePath
-            ? getStorageUrl(backdrop.storagePath)
-            : backdrop?.sourceUrl ?? null;
+          : backdrop?.sourceUrl ?? null;
 
       return {
         series: s,

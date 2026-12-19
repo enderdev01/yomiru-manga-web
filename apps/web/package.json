@@ -19,7 +19,6 @@
     "@supabase/ssr": "^0.10.2",
     "@supabase/supabase-js": "^2.103.3",
     "@yomiru/db": "*",
-    "@yomiru/r2": "*",
     "astro": "^5.7.0",
     "better-sqlite3": "^11.9.1",
     "lottie-web": "^5.13.0",

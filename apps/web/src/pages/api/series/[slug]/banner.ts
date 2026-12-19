@@ -1,7 +1,6 @@
 import type { APIRoute } from 'astro';
 import { eq } from 'drizzle-orm';
 import { getPgDb, pgSchema } from '@yomiru/db';
-import { r2Upload } from '@yomiru/r2';
 import { isAdmin } from '../../../../lib/admin';
 import { findBannerForSeries } from '../../../../lib/anilist';
 
@@ -29,23 +28,12 @@ export const POST: APIRoute = async ({ params, request, cookies, redirect }) => 
     return redirect(`${redirectTo}?banner=not_found`, 303);
   }
 
-  const res = await fetch(hit.bannerImage, { headers: { 'User-Agent': 'yomiru/1.0' } });
-  if (!res.ok) {
-    if (asJson) return Response.json({ ok: false, reason: 'fetch_failed', status: res.status }, { status: 502 });
-    return redirect(`${redirectTo}?banner=fetch_failed`, 303);
-  }
-  const buf = Buffer.from(await res.arrayBuffer());
-  const contentType = res.headers.get('content-type') ?? 'image/jpeg';
-  const ext = contentType.includes('png') ? 'png' : contentType.includes('webp') ? 'webp' : 'jpg';
-  const key = `manga/${row.slug}/banner.${ext}`;
-
-  await r2Upload(key, buf, contentType);
   await db.update(series).set({
-    bannerPath: key,
+    bannerPath: null,
     bannerSourceUrl: hit.bannerImage,
     updatedAt: new Date(),
   }).where(eq(series.id, row.id));
 
-  if (asJson) return Response.json({ ok: true, bannerPath: key, anilistId: hit.anilistId });
+  if (asJson) return Response.json({ ok: true, bannerUrl: hit.bannerImage, anilistId: hit.anilistId });
   return redirect(`${redirectTo}?banner=ok`, 303);
 };
